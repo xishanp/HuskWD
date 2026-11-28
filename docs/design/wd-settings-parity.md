@@ -1,32 +1,66 @@
-# 设置项对照（X11 → WD）
+# 设置项 1:1 对照（X11 → WD）
 
-设置页键名与 X11（Lorie / Termux:X11）一致，WD 下按下表生效。
-"应用侧"= 不经过 WD 协议，直接作用在 Android 窗口/View 上，两种后端行为相同。
+权威来源（不改键名、不改默认值、不改取值集合）：
 
-| 设置键 | 含义 | WD 下的行为 | 状态 |
+- 键名/默认值：`termux_x11_source/lorie/build/generated/java/com/termux/x11/Prefs.java`
+- 可见性/可用性：`LoriePreferences.java`
+- 尺寸规则：`LorieView.getDimensionsFromSettings()` + `applyViewport` 的 `drawW/drawH`
+- 手势语义：`input/TouchInputHandler.java` + `input/InputStrategyInterface.java`
+
+WD 侧落点：应用 `com.doro.terminal.shell.wd.WdSettings`（键常量）/ `WdGeometry`（尺寸与视口）/
+`WdTouchInput`（手势）/ `WdRuntime`（视口套用）。
+
+## 显示输出
+
+| 键 | 上游默认 | 上游语义 | WD 实现 |
 |---|---|---|---|
-| `displayResolutionMode` | 原生 / 缩放 / 精确 / 自定义 | 决定 `listen` 时的环尺寸（客人桌面分辨率）；**下次进入桌面生效** | ✅ |
-| `displayScale` / `displayResolutionExact` / `displayResolutionCustom` | 同上细化 | 同上，参与环尺寸计算 | ✅ |
-| `displayFilteringMode` | 最近邻 / 双线性 | 缩放由 SurfaceFlinger 合成器做，宿主无法选滤波 | ⛔ 不适用（已记账） |
-| `adjustResolution` / `displayStretch` | 自动调整 / 拉伸显示 | WD 固定「视口铺满」= X11 的 viewport 规则（`setGeometry` 源=客人尺寸、目标=View 尺寸） | ✅ 恒开启 |
-| `forceOrientation` | 自动 / 横屏 / 竖屏 | 应用侧 `requestedOrientation`；转屏只更新目标矩形，不重启会话（W16） | ✅ |
-| `fullscreen` / `hideCutout` / `keepScreenOn` | 全屏 / 挖孔 / 常亮 | 应用侧窗口标志（与 X11 相同代码路径） | ✅ |
-| `Reseed`（键盘压缩）/ `PIP` | 键盘弹出压缩 / 画中画 | 应用侧布局与 PiP，与后端无关 | ✅ |
-| `touchMode` | 1 触摸板 / 2 模拟触摸 / 3 直接触摸 | 手势层：1=相对位移+轻点左键，2=绝对跟手+轻点左键，3=原样转发触摸事件 | ✅ |
-| `scaleTouchpad` | 触摸板缩放 | 开：按 视图→桌面 比例放大位移；关：1:1 像素 | ✅ |
-| `capturedPointerSpeedFactor` | 指针速度 | 乘到触摸板相对位移上（20–400%） | ✅ |
-| `tapToMove` | 轻触移动 | 与 X11 同义：长按后不移动=右键，移动=左键拖拽 | ✅ |
-| `stylusIsMouse` | 手写笔当鼠标 | 协议侧 `INPUT_TYPE_TABLET_*` 已提供；应用侧未接 | 🟡 |
-| `pointerCapture` / `transformCapturedPointer` | 捕获指针 / 变换 | 只在「捕获指针」模式有意义，WD 未启用捕获 | ⛔ 不适用 |
-| `preferScancodes` / `hardwareKbdScancodesWorkaround` / `dexMetaKeyCapture` / `pauseKeyInterceptingWithEsc` / `enforceCharBasedInput` | 键盘相关 | 键盘桥未接，这些无消费者 | ⬜ 未接 |
-| `clipboardEnable` | 同步剪贴板 | 协议 `INPUT_TYPE_CLIPBOARD` 已提供，应用未接 | 🟡 |
-| `swipeUpAction` / `swipeDownAction` | 三指上/下滑 | 三指手势映射未接（协议层无此概念，需应用侧实现） | ⬜ |
-| `backButtonAction` | 返回键 | 应用侧 | ✅ |
+| `displayResolutionMode` | `native` | native=视图尺寸；scaled=视图×100/scale；exact/custom 取设定值 | ✅ `WdGeometry.desktopSize` 逐行照搬 |
+| `displayScale` | `100` | 仅 scaled 模式生效 | ✅ 同上 |
+| `displayResolutionExact` | `1280x800` | exact 模式尺寸 | ✅ 同上 |
+| `displayResolutionCustom` | `1280x800` | custom 模式尺寸，非法回 1280×1024 | ✅ 同上 |
+| `displayFilteringMode` | `nearest` | 纹理滤波（最近邻/双线性） | ⛔ WD 由 SurfaceFlinger 合成，宿主无权选滤波 |
+| `adjustResolution` | `false` | 视图方向与桌面方向相反时交换宽高 | ✅ `WdGeometry.desktopSize` |
+| `displayStretch` | `false` | 假=等比缩放居中留黑边；真=拉伸铺满 | ✅ `WdGeometry.viewportRect` → `setGeometry` |
+| `Reseed` | `true` | 键盘弹出时压缩显示 | ✅ 应用侧布局 |
+| `PIP` | `false` | 画中画 | ✅ 应用侧 |
+| `fullscreen` | `false` | 全屏 | ✅ 应用侧窗口标志 |
+| `forceOrientation` | `auto` | 自动/横屏/竖屏 | ✅ 应用侧；转屏会重开会话（见下） |
+| `hideCutout` | `false` | 延伸到挖孔区域 | ✅ 应用侧窗口标志 |
+| `keepScreenOn` | `true` | 保持常亮 | ✅ 应用侧 |
 
-## 口径
+## 指针输入
 
-- 「✅ 恒开启」不是"没实现"，而是**与 X11 同一规则**：Lorie 的视口就是把客人画面铺满 View
-  （`LorieView.setViewport(0, 0, viewW, viewH, srcW, srcH)`），WD 用 `ASurfaceTransaction_setGeometry`
-  表达同一件事。
-- 「⛔ 不适用」= 该设置在 WD 链路里没有对应物，不是漏做。
-- 「🟡 / ⬜」= 协议或宿主已经就绪，缺的是应用侧接线；不写成已完成。
+| 键 | 上游默认 | 上游语义 | WD 实现 |
+|---|---|---|---|
+| `touchMode` | `2` | 1 触摸板 / 2 模拟触摸 / 3 直接触摸 | ✅ 三模式都实现 |
+| `scaleTouchpad` | `true` | 触摸板位移按 视图→桌面 比例放大 | ✅ |
+| `stylusIsMouse` | `false` | 手写笔当鼠标 | 🟡 协议 `INPUT_TYPE_TABLET_*` 就绪，应用未接 |
+| `showStylusClickOverride` / `stylusButtonContactModifierMode` / `showMouseHelper` | false | 手写笔细节 | ⬜ 无手写笔桥 |
+| `pointerCapture` | `false` | 捕获指针 | ⛔ WD 未启用指针捕获 |
+| `transformCapturedPointer` | `no` | 捕获指针的旋转 | ⛔ 同上 |
+| `capturedPointerSpeedFactor` | `100` | 指针速度（20–400%） | ✅ 乘在相对位移上 |
+| `tapToMove` | `false` | 轻触移动；长按不动=右键，长按后移动=拖拽 | ✅ 与上游同义 |
+| `ignoreGamepadEvents` | `false` | 忽略手柄事件 | ⬜ 无手柄桥 |
+
+## 键盘 / 剪贴板 / 手势动作
+
+| 键 | 上游默认 | WD 实现 |
+|---|---|---|
+| `preferScancodes` / `hardwareKbdScancodesWorkaround` / `dexMetaKeyCapture` / `pauseKeyInterceptingWithEsc` / `enforceCharBasedInput` | false/true/false/false/false | ⬜ 键盘设备未接（协议 `INPUT_TYPE_KEY` / `TEXT_INPUT` 已就绪） |
+| `clipboardEnable` | `true` | 🟡 协议 `INPUT_TYPE_CLIPBOARD` 就绪，应用未接 |
+| `swipeUpAction` / `swipeDownAction` | `no action` | ⬜ 三指手势映射未接（应用侧实现，不涉及协议） |
+
+## 记号
+
+- ✅ 已按上游规则实现（规则来自源码，不是"我觉得应该这样"）。
+- 🟡 协议/宿主已就绪，缺应用侧接线。
+- ⛔ 该设置在 WD 链路里没有对应物（不是漏做）。
+- ⬜ 未实现。
+
+## 一个必须知道的差异（W17）
+
+X11 下改方向/分辨率是 **RandR 热改**，会话不重启；WD 协议里 `screen_info` 只认第一次
+（`display_producer.c: receive_screen_info()` 见到 `have_screen_info` 直接返回），
+所以方向变化必须**重开桌面会话**才能得到真正的竖屏桌面。这不是偷懒，是协议限制：
+- 进入桌面时按当前方向算桌面尺寸（竖屏进入 = 竖屏桌面）；
+- 桌面运行中翻转屏幕 → 应用侧停会话再起，然后重新挂 Surface。

@@ -1,5 +1,13 @@
 # 变更记录
 
+## 0.1.3 · 2026-11-28（设置项 1:1）
+
+- 设置键名与默认值逐条对齐上游 `Prefs.java`（`WdSettings`），尺寸/视口规则照搬
+  `LorieView.getDimensionsFromSettings` 与 viewport 的 `drawW/drawH`（`WdGeometry`）：
+  `displayStretch=false` 等比居中留黑边、`true` 拉伸铺满；`adjustResolution` 方向相反时交换宽高。
+- 桌面尺寸改为**当前方向**（竖屏进入 = 竖屏桌面），运行中翻转则重开会话（W17，协议限制）。
+- `docs/design/wd-settings-parity.md` 重写为逐键对照（含上游默认值与 WD 状态）。
+
 ## 0.1.2 · 2026-11-28（接口对齐 + 视口）
 
 - 新增 `host/wd/interfaces.rs`：把上游 `protocol.h` 的**每个**接口都包了一层同名方法

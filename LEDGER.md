@@ -73,6 +73,7 @@
 | 20 | 指针加速曲线 | ⬜ | 线性，无曲线 |
 | 21 | 双指手势 / 三指滑动映射到 GNOME 手势 | ⬜ | 未做 |
 | 22 | 输入映射固化进初始化 | ✅ | evidence 374 §4（删文件 → 重启 → 自动恢复） |
+| 22b | 设置项 1:1 复刻（键名/默认值/规则） | 🟡 | `docs/design/wd-settings-parity.md`；键盘/手写笔/剪贴板仍缺应用侧接线 |
 
 ## 5 · 缺陷索引（W1–W14）
 
@@ -93,7 +94,8 @@
 | W13 | 横向轴从来没发 | FIXED（待手测确认） |
 | W14 | 滚动比 X11 快约 6 倍 | FIXED（按上游 120px/格） |
 | W15 | 呈现线程访问 SurfaceControl 不加锁，detach/attach 时 use-after-free → 改设置/转屏 SIGSEGV | FIXED（持锁访问 + stop 不持锁 join） |
-| W16 | 从未调用 `setGeometry`：缓冲按自身尺寸摆放，竖屏只出上半屏；`surfaceChanged` 同 Surface 被跳过 | FIXED（视口=View 尺寸，源=客人尺寸，铺满；同 Surface 尺寸变化也重算） |
+| W16 | 从未调用 `setGeometry`：缓冲按自身尺寸摆放，竖屏只出上半屏；`surfaceChanged` 同 Surface 被跳过 | FIXED（视口按 X11 规则：`displayStretch` 假=等比居中、真=铺满） |
+| W17 | WD 协议 `screen_info` 只认第一次，运行中改方向/分辨率不会生效 | FIXED（进入桌面按当前方向算尺寸；运行中翻转则重开会话，记账见 settings-parity） |
 
 明细（现象 / 根因 / 修法 / 证据）：`docs/design/wd-defect-ledger.md`。
 
