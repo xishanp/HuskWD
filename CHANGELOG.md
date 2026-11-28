@@ -1,0 +1,56 @@
+# 变更记录
+
+## 0.1.2 · 2026-11-28（接口对齐 + 视口）
+
+- 新增 `host/wd/interfaces.rs`：把上游 `protocol.h` 的**每个**接口都包了一层同名方法
+  （screen info / dmabufs / select / refresh_done / touch / key / pointer motion·button·axis /
+  display refresh / clipboard / text input / action / tablet tool·position·tilt·frame），
+  `ffi.rs` 补齐同族构造器与 `push_input_event_with_length` / `poll_output_event` / 两个回调。
+- 视口按 X11 规则铺满：`ASurfaceTransaction_setGeometry`（源=客人桌面尺寸、目标=View 尺寸）。
+- 修 W15（呈现线程与 detach 竞争 → SIGSEGV）与 W16（竖屏只出上半屏）。
+- 新增 `docs/design/wd-interface-parity.md`、`docs/design/wd-settings-parity.md`。
+
+## 0.1.1 · 2026-11-28（真机跑通）
+
+WD 链在 OPPO PLE110（Adreno 825 / Android 16）上端到端跑通：桌面起得来、画面不闪、
+指针与滚轮可用。过程里撞到的 14 个缺陷全部记账，见 `docs/design/wd-defect-ledger.md`；
+输入语义与标定单独成篇，见 `docs/design/wd-input-map.md`。
+
+要点：
+
+- 消费端 API 拆成 `listen` / `attach` / `detach`：监听必须在会话启动前建好（W1）。
+- `set_screen_info` 用毫赫兹；环宽对齐 16px；`RING_BUFS = 1`（W2/W3/W5）。
+- 上屏层 `setZOrder(..., 1)`，否则 SurfaceView 黑层同级抢帧（W6）。
+- 输入：绝对+相对同时给（W10）、连续值+discrete 同发（W11）、
+  双指手势期间冻结指针（W12）、横轴也要发（W13）、按上游 120px/格 标定（W14）。
+
+文档按 Husk 仓库的账目格式补齐：`LEDGER.md`（总账 38 条）、
+`docs/{ARCHITECTURE,RUNNING,STATUS,LIMITATIONS,COMPATIBILITY,RESULTS}.md`、
+`docs/design/wd-input-map.md`、evidence 374。
+
+仍未接：键盘/IME、剪贴板、HDR、音频、相机。
+
+## 0.1.0 · 2026-11-28
+
+### 首次建档（从 husk 仓库拆出）
+
+WD 呈现链原本长在 husk（运行时）仓库里，许可和职责都混淆了。本版本把它独立成库：
+
+- `src/protocol/`：上游 `SuperTurtleDev/anland` 分支 `legacy` @ `c1f3916` 快照，61 文件，GPL-3.0，
+  带 `PROVENANCE.md` 与 `SHA256SUMS`。
+- `mutter/mutter-46.2-huskwd.patch`：Anland 后端移植到 Ubuntu 24.04 的 mutter 46.2
+  （52 文件、+10311/−26、SHA-256 `423d4caa…`）；干净 46.2 树零 reject，`meson -Danland=enabled`
+  + `ninja` 275/275，产物 `mutter --help` 出现 `--wd` / `--wd-socket`。
+  第一阶段只接显示 + 输入；HDR/色彩、剪贴板、音频、相机不移植；fence 走同步回退。
+- `host/wd/`：宿主侧参考实现（`libdisplay_consumer` 封装、进程内 daemon、AHardwareBuffer 环 +
+  `ASurfaceTransaction_setBuffer` 上屏）。同一份逻辑已按 C 重写进应用侧 `app/src/main/cpp/`。
+- `tools/probe/wd-egl-dmabuf-probe.c`：真机 PASS 15 / FAIL 0。
+- `tools/ci/audit-wd-bundle.sh`：进 `make check`，实跑 `PASS (61 files, c1f3916f)`。
+- `docs/design/`：社区实现清点、46↔48 逐文件差异、许可边界、落地总账、两份 evidence。
+
+### 未完成（→ 0.1.1 已闭环）
+
+- ~~guest 侧 Anland 版 mutter 未装进 runtime，`gnome-shell --wayland` 端到端 NOT VERIFIED~~
+  → 0.1.1 真机跑通，evidence 374。
+- ~~宿主侧输入尚未接 anland 的 `push_input_event`（仍走 uinput → libinput）~~
+  → 0.1.1 已接：指针 / 按键 / 滚轮 / 触摸全部走协议通道。

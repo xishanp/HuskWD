@@ -1,0 +1,1 @@
+../../common/startup/gnome-deb.sh

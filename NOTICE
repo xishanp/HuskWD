@@ -1,0 +1,32 @@
+husk-wd — Wayland 直连呈现链（WD）
+
+Copyright (C) 2026 husk-wd contributors
+
+本仓库整体以 GNU General Public License v3.0 发布，全文见 LICENSE。
+
+第三方组件
+==========
+
+1) Anland（Wayland display protocol + daemon + producers）
+   src/anland/**   —— 源码快照
+   Source: https://github.com/SuperTurtleDev/anland
+   Branch: legacy   Commit: c1f3916fc10f1c13b862e0672b7d2ed5c7d7b80d
+   License: GNU GPL v3。逐文件 SHA-256 见 src/anland/SHA256SUMS，
+   快照来源与取用方式见 src/anland/PROVENANCE.md。本仓库未修改上游源码；
+   所有本地改动以补丁形式放在 mutter/ 与 host/ 下。
+
+2) mutter（GNOME 合成器）
+   mutter/mutter-46.2-anland-wd.patch 是把 Anland 后端移植到 mutter 46.2 的补丁。
+   mutter 本身为 GPL-2.0-or-later；本补丁与 mutter 结合后的产物沿用 mutter 的许可。
+
+3) Mesa / Turnip / PanVK
+   本仓库不包含、不修改这些驱动；它们属于 husk 运行时仓库。
+
+许可边界
+========
+
+* 本仓库 = GPL-3.0。
+* husk（运行时）= Apache-2.0，只消费本仓库编出的产物，不携带本仓库源码。
+* LinuxHub 应用 = Apache-2.0，编译期把本仓库的 C 源码编成 libhusk_wd.so，
+  发行包必须同时携带两份许可并注明「含 GPL-3.0 组件」。
+* Apache-2.0 与 GPLv3 兼容（GPLv3 §7 允许与 Apache-2.0 组合），但义务各自独立。
