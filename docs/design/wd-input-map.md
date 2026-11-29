@@ -45,7 +45,8 @@ Android 触摸 → 应用侧手势状态机 → push_input_event → daemon → 
 | 键盘 | **可用**（真机验收）：`KeyEvent.scanCode` → `WdBridge.key`，keycode 表照上游；已随初始化固化 |
 | IME / 输入法 | NOT VERIFIED |
 | 真实鼠标（USB/BT） | 指针、多键、滚轮可用（真机验收）；**系统光标隐藏 NOT VERIFIED** —— 最后一次现场仍见 Android 侧光标 |
-| 直接触摸（mode 3） | 应用侧已按上游纯 TOUCH 顺序发（先 Update 再 End、清理消失 id、每批 `TOUCH_FRAME`）；**后端 touch→pointer 仿真未做** → 窗口拖动/松手回弹仍不正常，NOT VERIFIED |
+| 直接触摸（mode 3） | **与上游 `anland-termux` `MainActivity.handleTouchEvent()` 一行对一行**：DOWN/POINTER_DOWN→Begin、UP/POINTER_UP→End、MOVE→逐个 Update、CANCEL→逐个 End，每个 MotionEvent 后 `TOUCH_FRAME`。不发指针、不清 id、不补 Update。**没有长按右键、没有拖窗口**——上游没有，GNOME 46 也没有触摸拖窗代码 |
+| 拖窗口 | 直接触摸做不到（GNOME 46 无此能力）。**走触摸板模式**（上游也是用 `VirtualTouchpad` 解决同一件事） |
 
 手势语义固化在运行时初始化里：guest 侧 `etc/husk/input-map.txt` 由 App 每次启动按
 资产版本重写，删掉会自动恢复。

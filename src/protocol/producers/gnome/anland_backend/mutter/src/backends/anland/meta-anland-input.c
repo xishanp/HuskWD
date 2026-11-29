@@ -17,6 +17,7 @@
 #include "backends/native/meta-virtual-input-device-native.h"
 #include "backends/native/meta-seat-native.h"
 #include "clutter/clutter-event-private.h"
+#include "clutter/clutter-seat.h"
 #include "meta/meta-context.h"
 #include "wayland/meta-wayland-private.h"
 
@@ -62,6 +63,17 @@ struct _MetaAnlandInput
   gboolean active_touch_slots[CLUTTER_VIRTUAL_INPUT_DEVICE_MAX_TOUCH_SLOTS];
   GArray *touch_batch;
   guint touch_batch_timeout_id;
+  /* 直接触摸：第一位手指同时驱动指针（touch→pointer 仿真，等价 X server 的
+   * 触摸仿真指针）。只绑一根手指，多指手势仍只走 touchscreen。 */
+  int touch_emulated_id;
+  gboolean touch_emulated_button;
+  gboolean touches_unfocus_inhibited;
+  /* 多指上滑 = 「显示应用」（Ubuntu dock 左下角那个按钮）。 */
+  int swipe_pointer_id;
+  int swipe_fingers;
+  float swipe_start_x;
+  float swipe_start_y;
+  gboolean swipe_fired;
 
   GQueue text_events;
   size_t text_pending_bytes;
@@ -542,6 +554,254 @@ on_tablet_device_added (ClutterSeat        *seat,
   flush_tablet_frames (input);
 }
 
+static void cancel_touches (MetaAnlandInput *input);
+
+static guint
+count_active_touch_slots (MetaAnlandInput *input)
+{
+  guint slot;
+  guint count = 0;
+
+  for (slot = 0; slot < G_N_ELEMENTS (input->active_touch_slots); slot++)
+    {
+      if (input->active_touch_slots[slot])
+        count++;
+    }
+
+  return count;
+}
+
+static void
+get_stage_size (MetaAnlandInput *input,
+                float           *width,
+                float           *height)
+{
+  MetaMonitorManager *monitor_manager;
+  MetaLogicalMonitor *logical_monitor;
+  MtkRectangle layout;
+
+  *width = 0.0f;
+  *height = 0.0f;
+
+  monitor_manager = meta_backend_get_monitor_manager (input->backend);
+  logical_monitor =
+    meta_monitor_manager_get_primary_logical_monitor (monitor_manager);
+  if (!logical_monitor)
+    return;
+
+  layout = meta_logical_monitor_get_layout (logical_monitor);
+  *width = (float) layout.width;
+  *height = (float) layout.height;
+}
+
+static void
+inject_show_applications (MetaAnlandInput *input)
+{
+  guint64 time_us = g_get_monotonic_time ();
+
+  clutter_virtual_input_device_notify_key (input->keyboard, time_us,
+                                           KEY_LEFTMETA, CLUTTER_KEY_STATE_PRESSED);
+  clutter_virtual_input_device_notify_key (input->keyboard, time_us,
+                                           KEY_A, CLUTTER_KEY_STATE_PRESSED);
+  clutter_virtual_input_device_notify_key (input->keyboard, time_us,
+                                           KEY_A, CLUTTER_KEY_STATE_RELEASED);
+  clutter_virtual_input_device_notify_key (input->keyboard, time_us,
+                                           KEY_LEFTMETA, CLUTTER_KEY_STATE_RELEASED);
+}
+
+static void
+swipe_gesture_reset (MetaAnlandInput *input)
+{
+  input->swipe_pointer_id = -1;
+  input->swipe_fingers = 0;
+  input->swipe_fired = FALSE;
+}
+
+static void
+swipe_gesture_down (MetaAnlandInput *input,
+                    int              pointer_id,
+                    float            x,
+                    float            y)
+{
+  guint fingers;
+
+  if (input->swipe_pointer_id >= 0)
+    return;
+
+  fingers = count_active_touch_slots (input);
+  if (fingers != 2 && fingers != 3)
+    return;
+
+  input->swipe_pointer_id = pointer_id;
+  input->swipe_fingers = (int) fingers;
+  input->swipe_start_x = x;
+  input->swipe_start_y = y;
+  input->swipe_fired = FALSE;
+}
+
+static void
+swipe_gesture_motion (MetaAnlandInput *input,
+                      int              pointer_id,
+                      float            x,
+                      float            y)
+{
+  float width, height;
+  float dx, dy;
+  float min_dy, max_dx;
+  gboolean from_bottom;
+
+  if (input->swipe_pointer_id != pointer_id || input->swipe_fired)
+    return;
+
+  get_stage_size (input, &width, &height);
+  if (height <= 0.0f)
+    return;
+
+  dx = x - input->swipe_start_x;
+  dy = input->swipe_start_y - y;  /* 上滑为正 */
+  from_bottom = input->swipe_start_y > height * 0.65f;
+
+  if (input->swipe_fingers == 3)
+    {
+      /* 三指：屏幕上任意位置，明显上推即可 */
+      min_dy = height * 0.20f;
+      max_dx = height * 0.30f;
+    }
+  else
+    {
+      /* 两指：必须从底部开始往上推，避免和应用内的两指滚动打架 */
+      min_dy = height * 0.30f;
+      max_dx = height * 0.15f;
+      if (!from_bottom)
+        return;
+    }
+
+  if (dy < min_dy || fabsf (dx) > max_dx)
+    return;
+
+  input->swipe_fired = TRUE;
+
+  /* 手势已经在我们这边兑现：撤掉给合成器的触摸流，别让 Shell 再走一遍，
+   * 同时松开仿真出来的左键，避免把窗口拖走。 */
+  cancel_touches (input);
+  g_array_set_size (input->touch_batch, 0);
+
+  inject_show_applications (input);
+
+  g_message ("Anland input: %d-finger swipe up -> show applications",
+             input->swipe_fingers);
+}
+
+static gboolean
+touch_pointer_emulation_enabled (void)
+{
+  static int cached = -1;
+
+  if (cached < 0)
+    {
+      const char *value = g_getenv ("HUSK_WD_TOUCH_POINTER");
+
+      /* 默认关闭：直接触摸按 X11 上游语义只发真触摸（NullInputStrategy），
+       * 指针仿真会把手势变成鼠标按下，点击/滚动都会被改掉。
+       * 需要 A/B 时用 HUSK_WD_TOUCH_POINTER=1 打开。 */
+      cached = (value && *value == '1') ? 1 : 0;
+    }
+
+  return cached == 1;
+}
+
+static void
+touch_emulate_pointer_flush_motion (MetaAnlandInput *input,
+                                    float            x,
+                                    float            y)
+{
+  meta_virtual_input_device_native_notify_absolute_relative_motion (
+    META_VIRTUAL_INPUT_DEVICE_NATIVE (input->pointer),
+    g_get_monotonic_time (), x, y, 0.0f, 0.0f);
+}
+
+static void
+touch_emulate_pointer_press (MetaAnlandInput *input,
+                             int              pointer_id,
+                             float            x,
+                             float            y)
+{
+  if (!touch_pointer_emulation_enabled ())
+    return;
+
+  /* 已经绑给另一根手指时不抢占：多指手势只走 touchscreen。 */
+  if (input->touch_emulated_id >= 0 && input->touch_emulated_id != pointer_id)
+    return;
+
+  input->touch_emulated_id = pointer_id;
+
+  /* 触摸模式下 Shell 会把指针标成不可见，mutter 的 Wayland 指针聚焦断言
+   * （meta_wayland_pointer_set_focus）随后一律失败 → 点击到不了客户窗口。
+   * 触摸期间抑制 unfocus，正好满足该断言的前置条件。 */
+  if (!input->touches_unfocus_inhibited)
+    {
+      clutter_seat_inhibit_unfocus (input->seat);
+      input->touches_unfocus_inhibited = TRUE;
+    }
+
+  touch_emulate_pointer_flush_motion (input, x, y);
+
+  if (!input->touch_emulated_button)
+    {
+      input->pressed_buttons[BTN_LEFT] = TRUE;
+      clutter_virtual_input_device_notify_button (
+        input->pointer, g_get_monotonic_time (),
+        meta_evdev_button_to_clutter (BTN_LEFT), CLUTTER_BUTTON_STATE_PRESSED);
+      input->touch_emulated_button = TRUE;
+    }
+}
+
+static void
+touch_emulate_pointer_motion (MetaAnlandInput *input,
+                              int              pointer_id,
+                              float            x,
+                              float            y)
+{
+  if (input->touch_emulated_id != pointer_id)
+    return;
+
+  touch_emulate_pointer_flush_motion (input, x, y);
+}
+
+static void
+touch_emulate_pointer_release (MetaAnlandInput *input,
+                               int              pointer_id)
+{
+  if (input->touch_emulated_id != pointer_id)
+    return;
+
+  if (input->touch_emulated_button)
+    {
+      input->pressed_buttons[BTN_LEFT] = FALSE;
+      clutter_virtual_input_device_notify_button (
+        input->pointer, g_get_monotonic_time (),
+        meta_evdev_button_to_clutter (BTN_LEFT), CLUTTER_BUTTON_STATE_RELEASED);
+      input->touch_emulated_button = FALSE;
+    }
+
+  if (input->touches_unfocus_inhibited)
+    {
+      clutter_seat_uninhibit_unfocus (input->seat);
+      input->touches_unfocus_inhibited = FALSE;
+    }
+
+  input->touch_emulated_id = -1;
+}
+
+static void
+touch_emulate_pointer_cancel_all (MetaAnlandInput *input)
+{
+  if (input->touch_emulated_id < 0)
+    return;
+
+  touch_emulate_pointer_release (input, input->touch_emulated_id);
+}
+
 static void
 clear_touch_slot (MetaAnlandInput *input,
                   int              slot)
@@ -587,6 +847,8 @@ cancel_touches (MetaAnlandInput *input)
     meta_virtual_input_device_native_notify_touch_events (
       META_VIRTUAL_INPUT_DEVICE_NATIVE (input->touchscreen),
       g_get_monotonic_time (), events, n_events);
+
+  touch_emulate_pointer_cancel_all (input);
 
   if (input->touch_slots)
     g_hash_table_remove_all (input->touch_slots);
@@ -806,6 +1068,8 @@ handle_touch (MetaAnlandInput         *input,
       g_hash_table_insert (input->touch_slots,
                            GINT_TO_POINTER (event->touch.pointer_id),
                            GUINT_TO_POINTER (slot + 1));
+      touch_emulate_pointer_press (input, event->touch.pointer_id, x, y);
+      swipe_gesture_down (input, event->touch.pointer_id, x, y);
       touch_event = (MetaVirtualTouchEvent) {
         .type = META_VIRTUAL_TOUCH_EVENT_DOWN,
         .slot = slot,
@@ -816,6 +1080,8 @@ handle_touch (MetaAnlandInput         *input,
     case ANLAND_DEVICE_ACTION_MOVE:
       if (!value)
         return;
+      touch_emulate_pointer_motion (input, event->touch.pointer_id, x, y);
+      swipe_gesture_motion (input, event->touch.pointer_id, x, y);
       touch_event = (MetaVirtualTouchEvent) {
         .type = META_VIRTUAL_TOUCH_EVENT_MOTION,
         .slot = GPOINTER_TO_UINT (value) - 1,
@@ -826,6 +1092,7 @@ handle_touch (MetaAnlandInput         *input,
     case ANLAND_DEVICE_ACTION_UP:
       if (!value)
         return;
+      touch_emulate_pointer_release (input, event->touch.pointer_id);
       touch_event = (MetaVirtualTouchEvent) {
         .type = META_VIRTUAL_TOUCH_EVENT_UP,
         .slot = GPOINTER_TO_UINT (value) - 1,
@@ -844,7 +1111,19 @@ handle_touch (MetaAnlandInput         *input,
     }
 
   g_array_append_val (input->touch_batch, touch_event);
+
+  if (event->touch.action != ANLAND_DEVICE_ACTION_MOVE)
+    {
+      g_message ("Anland input: touch %s id=%d slot=%d at (%.0f,%.0f) active=%u",
+                 event->touch.action == ANLAND_DEVICE_ACTION_DOWN ? "down" : "up",
+                 event->touch.pointer_id, touch_event.slot,
+                 event->touch.x, event->touch.y, count_active_touch_slots (input));
+    }
+
   schedule_touch_batch_timeout (input);
+
+  if (count_active_touch_slots (input) == 0)
+    swipe_gesture_reset (input);
 }
 
 MetaAnlandInput *
@@ -867,6 +1146,8 @@ meta_anland_input_new (MetaBackend               *backend,
   input = g_new0 (MetaAnlandInput, 1);
   input->backend = backend;
   input->seat = seat;
+  input->touch_emulated_id = -1;
+  input->swipe_pointer_id = -1;
   input->touch_slots = g_hash_table_new (g_direct_hash, g_direct_equal);
   input->touch_batch = g_array_new (FALSE, FALSE, sizeof (MetaVirtualTouchEvent));
   input->tablet_tools = g_hash_table_new (g_direct_hash, g_direct_equal);
