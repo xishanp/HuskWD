@@ -38,11 +38,14 @@ Android 触摸 → 应用侧手势状态机 → push_input_event → daemon → 
 
 | 项 | 状态 |
 |---|---|
-| 指针移动 / 左键 / 右键 / 中键 | 真机可用（anland 虚拟输入通道） |
+| 指针移动 / 左键 / 右键 / 中键（触摸板 + 模拟触摸） | 真机可用（anland 虚拟输入通道） |
 | 长按 = 右键 | 真机可用 |
 | 双指滚动（竖 / 横） | 已实现，滚动时指针冻结 |
 | 指针速度系数 | `capturedPointerSpeedFactor`（20–400，默认 100） |
-| 键盘 / IME | **未接**（NOT VERIFIED） |
+| 键盘 | **可用**（真机验收）：`KeyEvent.scanCode` → `WdBridge.key`，keycode 表照上游；已随初始化固化 |
+| IME / 输入法 | NOT VERIFIED |
+| 真实鼠标（USB/BT） | 指针、多键、滚轮可用（真机验收）；**系统光标隐藏 NOT VERIFIED** —— 最后一次现场仍见 Android 侧光标 |
+| 直接触摸（mode 3） | 应用侧已按上游纯 TOUCH 顺序发（先 Update 再 End、清理消失 id、每批 `TOUCH_FRAME`）；**后端 touch→pointer 仿真未做** → 窗口拖动/松手回弹仍不正常，NOT VERIFIED |
 
 手势语义固化在运行时初始化里：guest 侧 `etc/husk/input-map.txt` 由 App 每次启动按
 资产版本重写，删掉会自动恢复。
