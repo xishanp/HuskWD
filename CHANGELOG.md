@@ -1,5 +1,18 @@
 # 变更记录
 
+## 0.1.5 · 2026-11-29（高通端 WD 桌面收口）
+
+- 直接触摸改回与上游 `anland-termux` `MainActivity.handleTouchEvent()` **一行对一行**：只发
+  DOWN/UP/MOVE/CANCEL + 每事件一次 `TOUCH_FRAME`，不发指针、不清 id、不补 Update（W22）。
+  `mutter 46 src/` 无任何 `CLUTTER_TOUCH_BEGIN` 代码 → 触摸拖窗在 GNOME 46 不存在，标 OUT-OF-SCOPE。
+- 新增 W23：双指（从底部起）/三指上滑 → 注入 `Super+A` 打开「显示应用」；已编译装机，未验收。
+- 新增 W24：Ubuntu Tiling Assistant 在 `_onMoveFinished` 接管贴边并抛异常（`Error in size change
+  accounting`），是「拖窗回原位/缩最小/往左顶」的真因；已 `gnome-extensions disable` 处置，
+  固化进初始化待做。
+- 后端 `touch→pointer` 仿真保留但**默认关闭**（`HUSK_WD_TOUCH_POINTER=1` 才开）：实测它把每次触摸
+  变成鼠标按下，会改掉点击/滚动语义。
+- `LEDGER.md` §10 改写为总账：高通端 WD 桌面完成，持久化按用户决定关闭，剩余项列清。
+
 ## 0.1.4 · 2026-11-29（横屏左边缘脏块根治方向锁定）
 
 - **W21**：横屏 2362×1080 下"最左 65px 全高脏块 + dock 被盖住"定位为 **Adreno 825 的 GMEM 路径**。
