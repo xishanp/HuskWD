@@ -100,59 +100,34 @@
 
 本条覆盖此前所有"图标空白/图标变黑块/图标被压扁"的描述 —— 那些是观察错误，作废，不再作为推理依据。
 
-## W21 横屏左边缘脏块：根因=Adreno 825 的 GMEM 路径，`TU_DEBUG=sysmem` 消除（2026-11-29）
+## W21 横屏左边缘脏块（WM 侧症状）
 
-**结论（FACT，真机可复现）**：guest 环境加 `TU_DEBUG=sysmem`（强制全部走 system memory，
-绕开 GMEM 平铺/片上缓存）后，横屏 2362×1080 下"最左一列脏块 + dock 图标被盖住"**完全消失**，
-桌面、顶栏、壁纸、窗口全部正常。撤掉即复现。
+**根因不在本仓库**：Adreno 825 的 GMEM 路径问题，权威记录与证据在 **Husk 仓库 `H67`** +
+`docs/design/evidence/376-wd-a825-gmem-sysmem-20261129.md`。本节只保留 WD/合成侧的观测事实。
 
-### 事实链
+### 事实（本仓库相关部分）
 
-1. 用户口径（USER_STATED，已按其要求记为 W20）：dock 图标与 dock 栏本身是完整的，
-   症状是"前面有一层东西把它们盖住"，该层跟着壁纸变色、按单元格一格一格。
-2. 实际像素（FACT，抓帧量化）：该层 = **65px 宽 × 整屏高（1080）的半透明柱**，
-   右边界 1px 硬竖线，顶端 y≈62 硬横线；壁纸斜线穿过它连续（只是被压暗）；
-   再往下是等间距的**圆角黑块单元格**（= 用户说的"一格一格"）。
-3. 只在该 GPU + 该模式下出现：竖屏（1080×4=4320B，整除）正常，横屏（2362×4=9448→9472B，
-   stride 2368）出错。
-4. `TU_DEBUG=noubwc`（关 UBWC 压缩）→ **无变化**（已核实变量确实进了 shell 进程 environ）。
-5. `TU_DEBUG=sysmem`（关 GMEM 平铺）→ **症状消失**。
-
-### 825 的参数是"猜的"（上游与 A8XX 补丁库对比）
-
-```
-upstream mesa main :  GPUId(chip_id=0xffff44030000)  gmem_size = 2432*1024
-whitebelyash/mesa-tu8: GPUId(chip_id=0x44030000)     gmem_size = 2*1024*1024  disable_gmem=False
-  原文注释： "This is probably not an optimal config for gmem/sysmem, but it was working before
-             and I don't have any a825 device to test (neither I have any trace info)"
-```
-即：**825 的 GMEM 尺寸/切片/CCU 配置全行业都没有实机验证过**，与"只有 GPU 加速才出现 / 只有某个尺寸出现 /
-某些区域算错"完全吻合。
-
-### 当前处置
-
-- `etc/husk/gpu-env.extra` 追加 `!TU_DEBUG=sysmem`（运行时生效，无需重编驱动）。
-- **发布门禁（必做）**：`sysmem` 会让**所有** Adreno 掉性能（绕开 GMEM），因此**不得全局下发**。
-  必须按芯片分流：仅 Adreno 825 生效（判定源：`/sys/class/kgsl/kgsl-3d0/gpu_model`
-  或 Vulkan 设备名含 `825`），其它设备不加。天玑/Mali 走 PanVK，不认 `TU_DEBUG`，不受影响但也无收益。
-- 根治（长期）：按 `mesa-tu8` 的思路给 a825 补 `disable_gmem=True` 或修正 gmem/sysmem 参数后重编 Turnip，
-  让默认路径就正确，届时可撤掉该环境变量。
+1. 用户口径（USER_STATED，见 W20）：dock 图标与 dock 栏本身完整，是**前面有一层东西盖住**，
+   该层跟着壁纸变色、按单元格"一格一格"。
+2. 像素量化（FACT）：该层 = **65px 宽 × 整屏高**的半透明柱，右边界 1px 硬竖线，顶端 `y≈62` 硬横线；
+   壁纸斜边穿过它连续（只是被压暗）；其下为等间距圆角黑块。
+3. 只在该 GPU + 该尺寸出现：竖屏（1080×4=4320B 整除）正常，横屏（2362×4=9448→9472B，stride 2368）出错。
+4. 修复侧一句话：`TU_DEBUG=sysmem`（绕开 GMEM）后症状完全消失，撤掉即复现；`noubwc` 无变化。
+   变量下发与门禁见 Husk `H67`。
 
 ### REJECTED（试过、无效，别再试）
 
 | # | 改动 | 结果 |
 |---|------|------|
 | W21-R1 | `TU_DEBUG=noubwc` / `FD_MESA_DEBUG=noubwc` | 无变化（environ 已核实生效） |
-| W21-R2 | dock 设置：`transparency-mode=FIXED`、`custom-background-color`、`background-opacity=1.0`、`dock-position=BOTTOM` | 脏块不消失（位置切换也未生效，需 disable/enable 扩展） |
+| W21-R2 | dock 设置：`transparency-mode=FIXED`、`custom-background-color`、`background-opacity=1.0`、`dock-position=BOTTOM` | 脏块不消失（切位置也需 disable/enable 扩展才生效） |
 | W21-R3 | 改桌面分辨率（早前） | 无效 |
 
-### 本轮被纠正的错误结论（写下来防复发）
+### 本轮被纠正的错误结论（防复发）
 
-1. **"guest 抓帧 == 手机截图 ⇒ 排除 GPU" 是错的**：抓帧本身经 GL 读回，驱动画错时读回同样错。
-   该现象只能排除"上屏拷贝/stride 错"，不能排除驱动。
-2. **"dconf 写不进去" 是错的**：早前用了错误的 `HOME`（`/home/husk` 在 app 命名空间不存在）。
-   用 `HOME=$P/home/husk` 后写入正常；但**运行中的 shell 不会热加载**，
-   要让改动立刻可见必须 `gnome-extensions disable/enable ubuntu-dock@ubuntu.com`。
-3. **"软件渲染帧 98% 一致" 作废**：`HuskRuntime.writeGpuEnv()` 每次启动按代码**重写**
-   `etc/husk/gpu-env`，手改会被覆盖，那次会话实际仍是 zink。
-   正确的 A/B 通道是 `etc/husk/gpu-env.extra`（追加、不被覆盖）。
+1. **"guest 抓帧 == 手机截图 ⇒ 排除 GPU" 是错的**：抓帧经 GL 读回，驱动画错时读回同样错。
+   只能排除"上屏拷贝/stride"，不能排除驱动。
+2. **"dconf 写不进去" 是错的**：早前 `HOME` 用了 `/home/husk`（app 命名空间不存在）。
+   正确 `HOME=$P/home/husk`；且运行中 shell 不热加载，需 `gnome-extensions disable/enable ubuntu-dock@ubuntu.com`。
+3. **"软件渲染帧 98% 一致" 作废**：`HuskRuntime.writeGpuEnv()` 每次启动重写 `etc/husk/gpu-env`，
+   手改被覆盖，那次会话仍是 zink。A/B 必须走 `etc/husk/gpu-env.extra`。
