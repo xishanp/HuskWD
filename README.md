@@ -12,7 +12,7 @@
   <img alt="GNOME 46 / mutter 46.2" src="https://img.shields.io/badge/mutter-46.2-4A86CF?style=flat-square&logo=gnome&logoColor=white">
   <img alt="Turnip + PanVK / Zink" src="https://img.shields.io/badge/GPU-Turnip%20%2B%20PanVK%20%2F%20Zink-7C3AED?style=flat-square">
   <img alt="Android ARM64" src="https://img.shields.io/badge/Platform-Android%20ARM64-3DDC84?style=flat-square&logo=android&logoColor=white">
-  <img alt="Version 0.1.7-qcom" src="https://img.shields.io/badge/version-0.1.6--qcom-0F766E?style=flat-square">
+  <img alt="Version 0.1.7-qcom" src="https://img.shields.io/badge/version-0.1.7--qcom-0F766E?style=flat-square">
   <img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-B91C1C?style=flat-square">
 </p>
 
@@ -32,6 +32,12 @@
 - [概览](#概览)
 - [发布形态](#发布形态)
 - [产物里有什么](#产物里有什么)
+- [仓库地图](#仓库地图)
+- [协议](#协议)
+- [生产者库逐文件](#生产者库逐文件)
+- [mutter 后端逐文件](#mutter-后端逐文件)
+- [宿主参考实现](#宿主参考实现)
+- [构建、补丁与门禁](#构建补丁与门禁)
 - [这里不做什么](#这里不做什么)
 - [许可](#许可)
 
@@ -63,7 +69,117 @@
 | guest 生产者 | `src/protocol/producers/gnome/anland_backend/`：mutter 46.2 后端（display + input），补丁 `mutter/mutter-46.2-huskwd.patch` |
 | 宿主参考实现 | `host/wd/`：consumer / daemon / present |
 | 输入语义 | [`docs/design/wd-input-map.md`](docs/design/wd-input-map.md)：鼠标 / 键盘 / 直接触摸 / 触摸板 |
-| 门禁与探针 | `tools/ci/audit-anland-bundle.sh`、`tools/probe/wd-egl-dmabuf-probe.c`、`tools/build/mutter-46-huskwd*.sh` |
+| 门禁与探针 | `tools/ci/audit-wd-bundle.sh`、`tools/probe/wd-egl-dmabuf-probe.c`、`tools/build/mutter-46-huskwd*.sh` |
+
+## 仓库地图
+
+| 路径 | 内容 | 规模 |
+|---|---|---|
+| `src/protocol/common/` | `protocol.h` 协议定义、`socket_utils.c` 收 fd 与读写消息 | 261 + 123 行 |
+| `src/protocol/daemon/` | 中转 daemon 可执行文件。`daemon.c` 只有 32 行：只做信号与入口，逻辑全在下面那个库 | 32 行 |
+| `src/protocol/libdisplay_daemon/` | daemon 逻辑库：监听、握手、生产者/消费者配对、fd 转发 | — |
+| `src/protocol/libdisplay_consumer/` | 宿主侧消费者库：连 daemon、把 dmabuf fd 推进去、推输入事件、收回传事件 | 649 行 |
+| `src/protocol/libdisplay_producer/` | guest 侧生产者库：mutter 后端经它把帧写进 buffer，另含音频与相机引擎 | 6,557 行 |
+| `src/protocol/producers/gnome/anland_backend/` | mutter 46.2 的 WD 后端源码树，含 `tests/` | — |
+| `src/protocol/producers/gnome/Ubuntu2604_v5/` | 上游 Ubuntu 26.04 v5 的 `mutter.patch`、`xwayland.patch`、`build.sh`、`startup.sh` | — |
+| `mutter/mutter-46.2-huskwd.patch` | 我们对 mutter 46.2 的整体补丁，一份文件即全部改动 | 423,809 B |
+| `host/wd/` | 宿主侧参考实现，Rust：`daemon.rs`、`consumer.rs`、`present.rs`、`ffi.rs`、`interfaces.rs` | — |
+| `host/wd-compat/` | `memfd_compat.h`，旧内核的 memfd 兼容层 | — |
+| `tools/build/` | `mutter-46-huskwd.sh` 宿主侧、`mutter-46-huskwd-guest.sh` 设备内原生 | — |
+| `tools/probe/` | `wd-egl-dmabuf-probe.c` 上屏链 Go/No-Go 探针、`wd-producer-stub.c` 生产者冒烟桩 | — |
+| `tools/ci/` | `audit-wd-bundle.sh` 协议快照门禁、`audit-mutter-wd.sh` 发布库门禁 | — |
+
+## 协议
+
+`src/protocol/common/protocol.h`，261 行，固定长度消息流，不走 TLVC 解析。
+
+**控制面**，`struct ctrl_msg { uint32_t type; uint32_t size; uint8_t payload[]; }`：
+
+| 常量 | 值 | 含义 |
+|---|---|---|
+| `CTRL_MSG_CONSUMER_HELLO` | 1 | 消费者报到（宿主侧） |
+| `CTRL_MSG_PRODUCER_HELLO` | 2 | 生产者报到（guest 侧） |
+| `CTRL_MSG_SCREEN_INFO` | 7 | 屏幕几何与刷新率 |
+| `CTRL_MSG_REJECT` | 8 | 拒绝连接，带原因 |
+| `CTRL_MSG_PICKUP_FDS` | 9 | 请求收取 fd |
+| `CTRL_MSG_FDS_READY` | 10 | fd 已就绪，开始搬 |
+
+**输入面**，`struct InputEvent`，16 类：
+
+| 段 | 类型 |
+|---|---|
+| 1–6 | `TOUCH`、`KEY`、`POINTER_MOTION`、`POINTER_BUTTON`、`POINTER_AXIS`、`TOUCH_FRAME` |
+| 7–10 | `DISPLAY_REFRESH`、`CLIPBOARD`、`TEXT_INPUT`、`ACTION` |
+| 11–12 | `RESOURCE`、`RESOURCE_INVALID` |
+| 13–16 | `TABLET_TOOL`、`TABLET_POSITION`、`TABLET_TILT`、`TABLET_FRAME` |
+
+**回传面**，`struct OutputEvent`，4 类：`CLIPBOARD`、`RESOURCES_REQUEST`、`SET_CONSUMER_VAR`、`SCHEDULING`。
+
+**数据结构**：`screen_info`（宽高格式刷新率）、`buf_info`（stride、逻辑宽高、格式、modifier、offset）、`data_msg`；
+`MAX_BUFS = 8`。缓冲区按 4 字节 shm 索引页交换，像素不进 socket。
+
+**音频**走独立双向 socketpair，占用 hello 的 fd 槽 4，全双工：宿主写桌面音频，客人写麦克风。
+`AUDIO_MSG_SHM = 3` 表示改用共享内存环形缓冲，减少拷贝。采样格式在 `struct audio_format` 里带方向字段。
+
+## 生产者库逐文件
+
+guest 侧，`src/protocol/libdisplay_producer/`，6,557 行：
+
+| 文件 | 行数 | 职责 |
+|---|---|---|
+| `display_producer.c` | 869 | 连接、握手、消息收发、按类型分发 |
+| `anland_device.c` | 566 | DRM 风格的 userspace 显示设备接口 |
+| `anland_scene.c` | 942 | 图层与 commit，`anland_device` 的场景模型 |
+| `anland_scene_legacy.c` | 652 | 同一套场景接口，跑在 LEGACY 全屏传输上 |
+| `anland_present.c` | 102 | 宿主侧呈现生命周期 |
+| `anland_pacing.c` | 115 | 帧节奏测量，不改线上 ABI |
+| `anland_buffer_registry.c` | 187 | buffer 注册与 fd 索引 |
+| `anland_window_map.c` | 188 | DE 图层到呈现窗口的稳定映射 |
+| `anland_audio.c` | 576 | 音频引擎 |
+| `anland_camera.c` | 931 | 相机引擎 |
+| `anland_de_backend.c` | 364 | 桌面环境后端 |
+| `anland_hdr.h` / `anland_tablet.h` | — | HDR 元数据、手写笔采样组装，纯头文件 |
+| `producer.cmake` / `presentation.cmake` | — | 构建拆分 |
+
+## mutter 后端逐文件
+
+`src/protocol/producers/gnome/anland_backend/mutter/src/backends/anland/`：
+
+| 文件 | 职责 |
+|---|---|
+| `meta-backend-anland.c/.h` | 后端主体：monitor、设备、消费者拉起 |
+| `meta-anland-input.c/.h` | 指针、触摸、键盘注入；直接触摸的纯 TOUCH 顺序在这里 |
+| `meta-anland-keyboard.h/.inc` | 键位表，由 xkb 规则生成的定长表 |
+| `meta-anland-clipboard.c/.h` | 剪贴板桥，双向 |
+| `meta-anland-color.c/.h` | 色彩与 HDR |
+| `meta-anland-audio.c/.h` | 音频设备挂接 |
+| `meta-anland-camera.c/.h` | 相机设备挂接 |
+| `common/protocol.h`、`common/socket_utils.c` | 与本仓库协议层同源的一份拷贝 |
+| `libdisplay_producer/` | 生产者库在 guest 内的那份 |
+| `meson.build` | 入构建的唯一入口 |
+
+## 宿主参考实现
+
+`host/wd/`，Rust 写，给宿主端一个可读的对照实现。它随源码包一起发布，不装进运行时包：
+
+| 文件 | 职责 |
+|---|---|
+| `daemon.rs` | 与中转 daemon 建立连接、拉生产者 |
+| `consumer.rs` | 收 buffer、按 fence 归还 |
+| `present.rs` | 把 buffer 送到 Surface 的呈现侧逻辑 |
+| `ffi.rs` | C ABI 出口，供 Kotlin/JNI 侧调用 |
+| `interfaces.rs` | 协议结构体的 Rust 镜像 |
+
+Android 应用侧的 Surface 绑定与 JNI 桥不在本仓库，在 [Linuxhub](https://github.com/xishanp/Linuxhub)。
+
+## 构建、补丁与门禁
+
+- 补丁只有一份：`mutter/mutter-46.2-huskwd.patch`，对着 pristine `mutter-46.2` 打，干净树零 reject
+- `tools/build/mutter-46-huskwd.sh` 宿主侧编，`-guest.sh` 设备内原生 aarch64 编。**只有后者能产出能在手机上跑的库**，x86_64 容器编出来的是 ELF x86-64，装了也起不来
+- `tools/ci/audit-wd-bundle.sh` 断言协议快照与 vendored 分支（pin `c1f3916f`）、常量与校验和逐字节一致
+- `tools/ci/audit-mutter-wd.sh` 断言发布库真的带 WD 后端符号，不是拿别的 mutter 冒充
+- `make check` 跑上面两个门禁
+
 
 ## 这里不做什么
 
