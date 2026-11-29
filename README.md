@@ -9,7 +9,11 @@
 - 不放进 Husk：Husk 只消费本仓库的**产物**（`libhusk_wd.so`、mutter 补丁产物、`/run/husk/display.sock` 约定），不携带源码。
 - 总账：[`LEDGER.md`](LEDGER.md) · 缺陷：[`docs/design/wd-defect-ledger.md`](docs/design/wd-defect-ledger.md) · 输入映射：[`docs/design/wd-input-map.md`](docs/design/wd-input-map.md)
 
-版本 **0.1.1**（2026-11-28，真机跑通）· 只在工作区，不提交。详见 [`CHANGELOG.md`](CHANGELOG.md)。
+版本 **0.1.5-qcom**（2026-11-29，高通端 WD 桌面真机验收）。详见 [`CHANGELOG.md`](CHANGELOG.md)。
+
+**发布命名**：按 SoC 出两个产物，后缀区分，不靠分支——
+`husk-wd-<ver>-qcom`（高通 / Adreno + KGSL + Turnip / zink，**当前唯一在发**）· `husk-wd-<ver>-mtk`（天玑 / Mali + PanVK + kbase，**尚未开始**）。
+两条线共用同一个协议与 daemon，只差 GPU profile 与驱动侧补丁。
 
 ## 现在能做什么
 

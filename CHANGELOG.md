@@ -1,5 +1,11 @@
 # 变更记录
 
+## 0.1.5-qcom · 2026-11-29（高通端收官 + 发布命名）
+
+- 发布命名确定：**按 SoC 后缀出两个产物，不用分支** ——
+  `husk-wd-<ver>-qcom`（高通，当前唯一在发）、`husk-wd-<ver>-mtk`（天玑，尚未开始）。
+  两线共用协议与 daemon，只差 GPU profile 与驱动侧补丁。
+
 ## 0.1.5 · 2026-11-29（高通端 WD 桌面收口）
 
 - 直接触摸改回与上游 `anland-termux` `MainActivity.handleTouchEvent()` **一行对一行**：只发
