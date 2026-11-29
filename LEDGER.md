@@ -1,4 +1,4 @@
-# husk-wd 总账（Single Ledger）
+# HuskWD 总账（Single Ledger）
 
 > 一份账：呈现链 + 输入通道 + 打包/许可。
 > 生成于 2026-11-28，**只在工作区，不提交**（硬约束：不 commit / 不 push / 不打 tag）。

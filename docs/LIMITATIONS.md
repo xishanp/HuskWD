@@ -1,15 +1,23 @@
-# 已知限制（照写，不美化）
+# LIMITATIONS · HuskWD
 
-1. **没有键盘 / IME**。协议有 `KEY` / `TEXT_INPUT` 事件，本仓库没有对接到 mutter 的键盘设备，
-   应用侧也没有接 Android IME。所以现在桌面只能看和点，不能打字。
-2. **输入只有指针与触摸**。没有指针加速曲线，没有双指/三指手势到 GNOME 手势的映射，
-   线性相对位移 + 一个速度系数，手感不等同真触摸板。
-3. **单缓冲**。为避免黑帧轮换，环只有 1 块 buffer：生产者写、消费者上屏严格串行，
-   没有多缓冲流水，长稳与最高帧率都没测过。
-4. **fence 是同步回退**。等 GPU 完成再上屏，没有异步 fence。
-5. **Xwayland 未接**。目前会话带 `--no-x11`，X11 老程序（GTK3 / 老 Electron / Java）进不来。
-6. **只在 Adreno 825（KGSL）验过**。Mali / 天玑、16K/64K 页都没验（UNKNOWN）。
-7. **端到端没有脚本化门禁**。现在判"跑通"靠人工：连拍截图、`dumpsys SurfaceFlinger`、日志。
-8. **dma-buf 分配受厂商 gralloc 限制**。线性布局 + CPU 可见是当前能上屏的前提，
-   换设备可能要换分配参数。
-9. **许可还没做双份发行标识**。仓库 GPL-3.0，Husk Apache-2.0，发布包必须带两份许可，尚未实现。
+> 与 Husk 的 `docs/LIMITATIONS.md` 同构：写清楚**这条链做不到什么**，避免被当成 bug 反复查。
+
+## 1 · 能力边界
+
+- **GNOME 46 没有触摸拖窗口**：mutter 46.2 源码里没有任何 `CLUTTER_TOUCH_BEGIN/UPDATE` 处理，
+  上游 anland 也不做。要拖窗口走**触摸板模式**（上游同款 `VirtualTouchpad`）。见 `W22`。
+- 直接触摸不合成指针：不发鼠标按下、不清 id、不补 Update —— 与上游 `handleTouchEvent` 一行对一行。
+- 输入只能走协议：应用域没有 `/dev/input`、没有 `/dev/uinput`。
+- fence 当前是**同步回退**，没有 async fence。
+
+## 2 · 环境依赖
+
+- 需要 Ubuntu 24.04 glibc 2.39 + 我们打过补丁的 libc（否则 guest 无法 fork）。
+- 需要 mutter 46.2 打 `mutter-46.2-huskwd.patch`（`-Dwd=enabled`）。
+- Tiling Assistant 会接管拖窗贴边（`W24`），会话里必须禁用。
+
+## 3 · 明确不做
+
+- 不把 X11 的旧结论贴到 WD 上。
+- 不用 PRoot / 软件渲染冒充 WD。
+- 不把「编译成功」当「真机跑通」。

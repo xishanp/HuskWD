@@ -1,4 +1,4 @@
-# husk-wd
+# HuskWD
 
 **Wayland 直连（WD）：把 guest 合成器画好的帧，直接交给 Android 的 SurfaceFlinger。**
 
@@ -12,7 +12,7 @@
 版本 **0.1.5-qcom**（2026-11-29，高通端 WD 桌面真机验收）。详见 [`CHANGELOG.md`](CHANGELOG.md)。
 
 **发布命名**：按 SoC 出两个产物，后缀区分，不靠分支——
-`husk-wd-<ver>-qcom`（高通 / Adreno + KGSL + Turnip / zink，**当前唯一在发**）· `husk-wd-<ver>-mtk`（天玑 / Mali + PanVK + kbase，**尚未开始**）。
+`HuskWD-<ver>-qcom`（高通 / Adreno + KGSL + Turnip / zink，**当前唯一在发**）· `HuskWD-<ver>-mtk`（天玑 / Mali + PanVK + kbase，**尚未开始**）。
 两条线共用同一个协议与 daemon，只差 GPU profile 与驱动侧补丁。
 
 ## 现在能做什么
