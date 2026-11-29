@@ -1,5 +1,30 @@
 # 变更记录
 
+## 0.1.6-qcom · 2026-11-29（剪贴板打通）
+
+- **W26 剪贴板双向桥**。之前两个方向都不通，根因在两侧：
+  - 客人侧：`meta-backend-anland.c` 里剪贴板是桩，注释写着「第一阶段未接；先丢弃」，
+    编译树里连 `meta-anland-clipboard.c` 都没有；
+  - 应用侧：没有任何剪贴板代码，连 producer 发的 `OUTPUT_EVENT` 都没有线程去读。
+- 客人侧已按上游补回：新增 `meta-anland-clipboard.c/.h` 并入 `backends/anland/meson.build`，
+  后端接 7 处（include、字段、`meta_anland_clipboard_new`、把丢弃桩换成
+  `meta_anland_clipboard_set_from_consumer`、`deactivate_consumer` 解绑、
+  consumer 激活时 `set_device`、`dispose` 释放）。
+- 应用侧：事件线程读 `OUTPUT_TYPE_CLIPBOARD` → JNI 回调写系统剪贴板；
+  `nativeSendClipboard` 用 `push_input_event_with_length` 发 `INPUT_TYPE_CLIPBOARD`；
+  `WdClipboard` 监听系统剪贴板变化回推；会话连接时做一次初始同步。
+- `mutter/mutter-46.2-huskwd.patch` **重新生成**：由 pristine `mutter-46.2-src.tar.gz`
+  对比打好补丁的源码树得到，54 个文件、11k 行，已包含 `meta-anland-clipboard.c/.h`。
+  校验：`git apply --stat` 通过；相对 0.1.5 的补丁无文件丢失，仅 +2 个剪贴板文件。
+- 构建环境记录：本机 rootfs 的 `usr/lib/aarch64-linux-gnu/libc.so` 原是直连 `libc.so.6`
+  的软链，缺 Debian 链接脚本，导致 `__stack_chk_guard` 链接失败；已按 Debian 原样写成
+  `GROUP ( libc.so.6 libc_nonshared.a AS_NEEDED ( ld-linux-aarch64.so.1 ) )`。
+- 门禁修复：`src/protocol/SHA256SUMS` 停在 0.1.2，`display_producer.c` 与
+  `meta-anland-input.c` 在 0.1.4/0.1.5 被改过却没刷新，导致 `audit-wd-bundle` 一直是红的。
+  本轮按当前树重算这两条，`make check` 恢复 PASS（vendored 61 files，pin 不变）。
+- 库在设备内原生 aarch64 重编：468/468 目标通过，`libmutter-14.so.0.0.0` 3,701,968 字节。
+- **未验收**：双向粘贴未做实测。
+
 ## 0.1.5-qcom · 2026-11-29（高通端收官 + 发布命名）
 
 - 发布命名确定：**按 SoC 后缀出两个产物，不用分支** ——

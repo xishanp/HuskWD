@@ -1,8 +1,7 @@
 diff --git a/clutter/clutter/clutter-stage-view-private.h b/clutter/clutter/clutter-stage-view-private.h
-index 98f2f7f..9c1f5f2 100644
 --- a/clutter/clutter/clutter-stage-view-private.h
 +++ b/clutter/clutter/clutter-stage-view-private.h
-@@ -29,6 +29,25 @@ CLUTTER_EXPORT
+@@ -29,6 +29,25 @@
  void clutter_stage_view_before_swap_buffer (ClutterStageView *view,
                                              const MtkRegion  *swap_region);
  
@@ -29,10 +28,9 @@ index 98f2f7f..9c1f5f2 100644
  
  void clutter_stage_view_invalidate_viewport (ClutterStageView *view);
 diff --git a/clutter/clutter/clutter-stage-view.c b/clutter/clutter/clutter-stage-view.c
-index f5188e2..646915f 100644
 --- a/clutter/clutter/clutter-stage-view.c
 +++ b/clutter/clutter/clutter-stage-view.c
-@@ -79,6 +79,10 @@ typedef struct _ClutterStageViewPrivate
+@@ -79,6 +79,10 @@
  
    CoglScanout *next_scanout;
  
@@ -43,7 +41,7 @@ index f5188e2..646915f 100644
    gboolean has_redraw_clip;
    MtkRegion *redraw_clip;
    gboolean has_accumulated_redraw_clip;
-@@ -363,6 +367,33 @@ init_shadowfb (ClutterStageView *view)
+@@ -363,6 +367,33 @@
    return;
  }
  
@@ -77,7 +75,7 @@ index f5188e2..646915f 100644
  void
  clutter_stage_view_after_paint (ClutterStageView *view,
                                  MtkRegion        *redraw_clip)
-@@ -991,6 +1022,28 @@ clutter_stage_view_set_framebuffer (ClutterStageView *view,
+@@ -991,6 +1022,33 @@
      }
  }
  
@@ -97,6 +95,11 @@ index f5188e2..646915f 100644
 +  old_framebuffer = priv->framebuffer;
 +  priv->framebuffer = framebuffer ? g_object_ref (framebuffer) : NULL;
 +
++  /* 投影矩阵/视口是挂在 framebuffer 上的（foreach_front_buffer 只作用于当前
++   * 挂着的那个），换槽后新槽没有矩阵可用：必须置脏让下一帧重新下发。 */
++  clutter_stage_view_invalidate_viewport (view);
++  clutter_stage_view_invalidate_projection (view);
++
 +  if (priv->framebuffer)
 +    sanity_check_framebuffer (view);
 +
@@ -107,7 +110,6 @@ index f5188e2..646915f 100644
  clutter_stage_view_get_property (GObject    *object,
                                   guint       prop_id,
 diff --git a/config.h.meson b/config.h.meson
-index 9919bd4..e7cc003 100644
 --- a/config.h.meson
 +++ b/config.h.meson
 @@ -57,6 +57,9 @@
@@ -121,10 +123,9 @@ index 9919bd4..e7cc003 100644
  #mesondefine HAVE_XWAYLAND
  
 diff --git a/meson.build b/meson.build
-index 2adfe33..fea788b 100644
 --- a/meson.build
 +++ b/meson.build
-@@ -273,6 +273,11 @@ if have_wayland or have_native_backend
+@@ -273,6 +273,11 @@
    libdrm_dep = dependency('libdrm', version: libdrm_req)
  endif
  
@@ -136,7 +137,7 @@ index 2adfe33..fea788b 100644
  have_egl_device = get_option('egl_device')
  
  have_wayland_eglstream = get_option('wayland_eglstream')
-@@ -311,7 +316,7 @@ if have_startup_notification
+@@ -311,7 +316,7 @@
  endif
  
  have_remote_desktop = get_option('remote_desktop')
@@ -145,7 +146,7 @@ index 2adfe33..fea788b 100644
    libpipewire_dep = dependency('libpipewire-0.3', version: libpipewire_req)
  endif
  
-@@ -560,6 +565,7 @@ cdata.set('HAVE_X11', have_x11)
+@@ -560,6 +565,7 @@
  cdata.set('HAVE_X11_CLIENT', have_x11_client)
  cdata.set('HAVE_LIBSYSTEMD', have_libsystemd)
  cdata.set('HAVE_NATIVE_BACKEND', have_native_backend)
@@ -153,7 +154,7 @@ index 2adfe33..fea788b 100644
  cdata.set('HAVE_REMOTE_DESKTOP', have_remote_desktop)
  cdata.set('HAVE_GNOME_DESKTOP', have_gnome_desktop)
  cdata.set('HAVE_SOUND_PLAYER', have_sound_player)
-@@ -740,6 +746,7 @@ summary('Wayland EGLStream', have_wayland_eglstream, section: 'Options')
+@@ -740,6 +746,7 @@
  summary('X11', have_x11, section: 'Options')
  summary('XWayland', have_xwayland, section: 'Options')
  summary('Native Backend', have_native_backend, section: 'Options')
@@ -162,10 +163,9 @@ index 2adfe33..fea788b 100644
  summary('Remote desktop', have_remote_desktop, section: 'Options')
  summary('libgnome-desktop', have_gnome_desktop, section: 'Options')
 diff --git a/meson_options.txt b/meson_options.txt
-index 158a3c1..13803f3 100644
 --- a/meson_options.txt
 +++ b/meson_options.txt
-@@ -57,6 +57,12 @@ option('native_backend',
+@@ -57,6 +57,12 @@
    description: 'Enable the native backend'
  )
  
@@ -179,9 +179,7 @@ index 158a3c1..13803f3 100644
    type: 'boolean',
    value: true,
 diff --git a/src/backends/anland/common/protocol.h b/src/backends/anland/common/protocol.h
-new file mode 100644
-index 0000000..34e310d
---- /dev/null
+--- a/src/backends/anland/common/protocol.h
 +++ b/src/backends/anland/common/protocol.h
 @@ -0,0 +1,261 @@
 +#ifndef DISPLAY_PROTOCOL_H
@@ -446,9 +444,7 @@ index 0000000..34e310d
 +
 +#endif
 diff --git a/src/backends/anland/common/socket_utils.c b/src/backends/anland/common/socket_utils.c
-new file mode 100644
-index 0000000..c8924f4
---- /dev/null
+--- a/src/backends/anland/common/socket_utils.c
 +++ b/src/backends/anland/common/socket_utils.c
 @@ -0,0 +1,124 @@
 +#ifndef _GNU_SOURCE
@@ -577,9 +573,7 @@ index 0000000..c8924f4
 +}
 \ No newline at end of file
 diff --git a/src/backends/anland/common/socket_utils.h b/src/backends/anland/common/socket_utils.h
-new file mode 100644
-index 0000000..06ba8f4
---- /dev/null
+--- a/src/backends/anland/common/socket_utils.h
 +++ b/src/backends/anland/common/socket_utils.h
 @@ -0,0 +1,18 @@
 +#ifndef DISPLAY_SOCKET_UTILS_H
@@ -601,9 +595,7 @@ index 0000000..06ba8f4
 +
 +#endif
 diff --git a/src/backends/anland/libdisplay_producer/anland_buffer_registry.c b/src/backends/anland/libdisplay_producer/anland_buffer_registry.c
-new file mode 100644
-index 0000000..56f6a23
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_buffer_registry.c
 +++ b/src/backends/anland/libdisplay_producer/anland_buffer_registry.c
 @@ -0,0 +1,188 @@
 +#include "anland_buffer_registry.h"
@@ -796,9 +788,7 @@ index 0000000..56f6a23
 +}
 \ No newline at end of file
 diff --git a/src/backends/anland/libdisplay_producer/anland_buffer_registry.h b/src/backends/anland/libdisplay_producer/anland_buffer_registry.h
-new file mode 100644
-index 0000000..800d1cf
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_buffer_registry.h
 +++ b/src/backends/anland/libdisplay_producer/anland_buffer_registry.h
 @@ -0,0 +1,54 @@
 +#ifndef ANLAND_BUFFER_REGISTRY_H
@@ -857,9 +847,7 @@ index 0000000..800d1cf
 +#endif
 \ No newline at end of file
 diff --git a/src/backends/anland/libdisplay_producer/anland_de_backend.c b/src/backends/anland/libdisplay_producer/anland_de_backend.c
-new file mode 100644
-index 0000000..0923656
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_de_backend.c
 +++ b/src/backends/anland/libdisplay_producer/anland_de_backend.c
 @@ -0,0 +1,364 @@
 +#include "anland_de_backend.h"
@@ -1227,9 +1215,7 @@ index 0000000..0923656
 +    return 0;
 +}
 diff --git a/src/backends/anland/libdisplay_producer/anland_de_backend.h b/src/backends/anland/libdisplay_producer/anland_de_backend.h
-new file mode 100644
-index 0000000..b194100
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_de_backend.h
 +++ b/src/backends/anland/libdisplay_producer/anland_de_backend.h
 @@ -0,0 +1,115 @@
 +#ifndef ANLAND_DE_BACKEND_H
@@ -1349,9 +1335,7 @@ index 0000000..b194100
 +#endif
 \ No newline at end of file
 diff --git a/src/backends/anland/libdisplay_producer/anland_device.c b/src/backends/anland/libdisplay_producer/anland_device.c
-new file mode 100644
-index 0000000..368510f
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_device.c
 +++ b/src/backends/anland/libdisplay_producer/anland_device.c
 @@ -0,0 +1,566 @@
 +/*
@@ -1921,9 +1905,7 @@ index 0000000..368510f
 +    return 0;
 +}
 diff --git a/src/backends/anland/libdisplay_producer/anland_device.h b/src/backends/anland/libdisplay_producer/anland_device.h
-new file mode 100644
-index 0000000..18ce7d3
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_device.h
 +++ b/src/backends/anland/libdisplay_producer/anland_device.h
 @@ -0,0 +1,367 @@
 +/*
@@ -2294,9 +2276,7 @@ index 0000000..18ce7d3
 +
 +#endif /* ANLAND_DEVICE_H */
 diff --git a/src/backends/anland/libdisplay_producer/anland_hdr.h b/src/backends/anland/libdisplay_producer/anland_hdr.h
-new file mode 100644
-index 0000000..dbad98f
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_hdr.h
 +++ b/src/backends/anland/libdisplay_producer/anland_hdr.h
 @@ -0,0 +1,91 @@
 +/* SPDX-License-Identifier: MIT */
@@ -2391,9 +2371,7 @@ index 0000000..dbad98f
 +
 +#endif
 diff --git a/src/backends/anland/libdisplay_producer/anland_pacing.c b/src/backends/anland/libdisplay_producer/anland_pacing.c
-new file mode 100644
-index 0000000..3c7f737
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_pacing.c
 +++ b/src/backends/anland/libdisplay_producer/anland_pacing.c
 @@ -0,0 +1,115 @@
 +#ifndef _POSIX_C_SOURCE
@@ -2512,9 +2490,7 @@ index 0000000..3c7f737
 +    return n < 0 || (size_t)n >= size ? -1 : n;
 +}
 diff --git a/src/backends/anland/libdisplay_producer/anland_pacing.h b/src/backends/anland/libdisplay_producer/anland_pacing.h
-new file mode 100644
-index 0000000..2e09e53
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_pacing.h
 +++ b/src/backends/anland/libdisplay_producer/anland_pacing.h
 @@ -0,0 +1,45 @@
 +/* Producer-side frame pacing measurements; this does not alter the wire ABI. */
@@ -2563,9 +2539,7 @@ index 0000000..2e09e53
 +
 +#endif
 diff --git a/src/backends/anland/libdisplay_producer/anland_present.c b/src/backends/anland/libdisplay_producer/anland_present.c
-new file mode 100644
-index 0000000..88e42ea
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_present.c
 +++ b/src/backends/anland/libdisplay_producer/anland_present.c
 @@ -0,0 +1,102 @@
 +#include "anland_present.h"
@@ -2671,9 +2645,7 @@ index 0000000..88e42ea
 +        anland_scene_legacy_note_refresh(present->transport, refresh_mhz);
 +}
 diff --git a/src/backends/anland/libdisplay_producer/anland_present.h b/src/backends/anland/libdisplay_producer/anland_present.h
-new file mode 100644
-index 0000000..f8433b2
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_present.h
 +++ b/src/backends/anland/libdisplay_producer/anland_present.h
 @@ -0,0 +1,65 @@
 +/*
@@ -2742,9 +2714,7 @@ index 0000000..f8433b2
 +
 +#endif /* ANLAND_PRESENT_H */
 diff --git a/src/backends/anland/libdisplay_producer/anland_scene.c b/src/backends/anland/libdisplay_producer/anland_scene.c
-new file mode 100644
-index 0000000..28dcd08
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_scene.c
 +++ b/src/backends/anland/libdisplay_producer/anland_scene.c
 @@ -0,0 +1,943 @@
 +/*
@@ -3692,9 +3662,7 @@ index 0000000..28dcd08
 +}
 \ No newline at end of file
 diff --git a/src/backends/anland/libdisplay_producer/anland_scene.h b/src/backends/anland/libdisplay_producer/anland_scene.h
-new file mode 100644
-index 0000000..9de177b
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_scene.h
 +++ b/src/backends/anland/libdisplay_producer/anland_scene.h
 @@ -0,0 +1,355 @@
 +/*
@@ -4054,9 +4022,7 @@ index 0000000..9de177b
 +#endif /* ANLAND_SCENE_H */
 \ No newline at end of file
 diff --git a/src/backends/anland/libdisplay_producer/anland_scene_legacy.c b/src/backends/anland/libdisplay_producer/anland_scene_legacy.c
-new file mode 100644
-index 0000000..3f0e72f
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_scene_legacy.c
 +++ b/src/backends/anland/libdisplay_producer/anland_scene_legacy.c
 @@ -0,0 +1,652 @@
 +/*
@@ -4712,9 +4678,7 @@ index 0000000..3f0e72f
 +    return b ? b->reconnects : 0;
 +}
 diff --git a/src/backends/anland/libdisplay_producer/anland_scene_legacy.h b/src/backends/anland/libdisplay_producer/anland_scene_legacy.h
-new file mode 100644
-index 0000000..dfabdab
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_scene_legacy.h
 +++ b/src/backends/anland/libdisplay_producer/anland_scene_legacy.h
 @@ -0,0 +1,149 @@
 +/*
@@ -4867,9 +4831,7 @@ index 0000000..dfabdab
 +
 +#endif /* ANLAND_SCENE_LEGACY_H */
 diff --git a/src/backends/anland/libdisplay_producer/anland_tablet.h b/src/backends/anland/libdisplay_producer/anland_tablet.h
-new file mode 100644
-index 0000000..f8afc0c
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_tablet.h
 +++ b/src/backends/anland/libdisplay_producer/anland_tablet.h
 @@ -0,0 +1,143 @@
 +/* Native pen sample assembler shared by compositor adapters. Header-only so
@@ -5016,9 +4978,7 @@ index 0000000..f8afc0c
 +}
 +#endif
 diff --git a/src/backends/anland/libdisplay_producer/anland_window_map.c b/src/backends/anland/libdisplay_producer/anland_window_map.c
-new file mode 100644
-index 0000000..ceb6f73
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_window_map.c
 +++ b/src/backends/anland/libdisplay_producer/anland_window_map.c
 @@ -0,0 +1,189 @@
 +#include "anland_window_map.h"
@@ -5212,9 +5172,7 @@ index 0000000..ceb6f73
 +}
 \ No newline at end of file
 diff --git a/src/backends/anland/libdisplay_producer/anland_window_map.h b/src/backends/anland/libdisplay_producer/anland_window_map.h
-new file mode 100644
-index 0000000..2f207b4
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/anland_window_map.h
 +++ b/src/backends/anland/libdisplay_producer/anland_window_map.h
 @@ -0,0 +1,50 @@
 +/*
@@ -5269,11 +5227,9 @@ index 0000000..2f207b4
 +#endif /* ANLAND_WINDOW_MAP_H */
 \ No newline at end of file
 diff --git a/src/backends/anland/libdisplay_producer/display_producer.c b/src/backends/anland/libdisplay_producer/display_producer.c
-new file mode 100644
-index 0000000..e6ed7fe
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/display_producer.c
 +++ b/src/backends/anland/libdisplay_producer/display_producer.c
-@@ -0,0 +1,865 @@
+@@ -0,0 +1,866 @@
 +#ifndef _GNU_SOURCE
 +#define _GNU_SOURCE /* for recvmsg()/SCM_RIGHTS; DE builds already define it */
 +#endif
@@ -5642,7 +5598,8 @@ index 0000000..e6ed7fe
 +     * buffer never fills; a momentary miss self-heals via the consumer's 5s
 +     * poll->fallback rather than freezing the compositor. data_fd's reverse direction
 +     * is intentionally left unused (reserved for future extension). */
-+    char b = 0;
++    /* HUSK-WD: payload byte = the slot this frame was rendered into. */
++    char b = (char) get_selected_idx_raw (ctx);
 +    struct iovec iov = { .iov_base = &b, .iov_len = 1 };
 +    union {
 +        char buf[CMSG_SPACE(sizeof(int))];
@@ -6140,9 +6097,7 @@ index 0000000..e6ed7fe
 +    return 0;
 +}
 diff --git a/src/backends/anland/libdisplay_producer/display_producer.h b/src/backends/anland/libdisplay_producer/display_producer.h
-new file mode 100644
-index 0000000..0fed1ca
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/display_producer.h
 +++ b/src/backends/anland/libdisplay_producer/display_producer.h
 @@ -0,0 +1,158 @@
 +#ifndef DISPLAY_PRODUCER_H
@@ -6304,9 +6259,7 @@ index 0000000..0fed1ca
 +
 +#endif
 diff --git a/src/backends/anland/libdisplay_producer/protocol.h b/src/backends/anland/libdisplay_producer/protocol.h
-new file mode 100644
-index 0000000..34e310d
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/protocol.h
 +++ b/src/backends/anland/libdisplay_producer/protocol.h
 @@ -0,0 +1,261 @@
 +#ifndef DISPLAY_PROTOCOL_H
@@ -6571,9 +6524,7 @@ index 0000000..34e310d
 +
 +#endif
 diff --git a/src/backends/anland/libdisplay_producer/socket_utils.c b/src/backends/anland/libdisplay_producer/socket_utils.c
-new file mode 100644
-index 0000000..c8924f4
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/socket_utils.c
 +++ b/src/backends/anland/libdisplay_producer/socket_utils.c
 @@ -0,0 +1,124 @@
 +#ifndef _GNU_SOURCE
@@ -6702,9 +6653,7 @@ index 0000000..c8924f4
 +}
 \ No newline at end of file
 diff --git a/src/backends/anland/libdisplay_producer/socket_utils.h b/src/backends/anland/libdisplay_producer/socket_utils.h
-new file mode 100644
-index 0000000..06ba8f4
---- /dev/null
+--- a/src/backends/anland/libdisplay_producer/socket_utils.h
 +++ b/src/backends/anland/libdisplay_producer/socket_utils.h
 @@ -0,0 +1,18 @@
 +#ifndef DISPLAY_SOCKET_UTILS_H
@@ -6726,11 +6675,9 @@ index 0000000..06ba8f4
 +
 +#endif
 diff --git a/src/backends/anland/meson.build b/src/backends/anland/meson.build
-new file mode 100644
-index 0000000..f93412a
---- /dev/null
+--- a/src/backends/anland/meson.build
 +++ b/src/backends/anland/meson.build
-@@ -0,0 +1,34 @@
+@@ -0,0 +1,38 @@
 +# Anland 呈现后端（Wayland/WD 链路）源文件清单。
 +#
 +# 这里是被 subdir('backends/anland') 拉进来的，路径相对 src/。
@@ -6751,6 +6698,10 @@ index 0000000..f93412a
 +  'backends/anland/meta-anland-input.h',
 +  'backends/anland/meta-anland-keyboard.h',
 +
++  # 剪贴板桥
++  'backends/anland/meta-anland-clipboard.c',
++  'backends/anland/meta-anland-clipboard.h',
++
 +  # 呈现层（与 daemon/consumer 共用的 commit/present 契约）
 +  'backends/anland/libdisplay_producer/anland_device.c',
 +  'backends/anland/libdisplay_producer/anland_de_backend.c',
@@ -6765,12 +6716,353 @@ index 0000000..f93412a
 +  # 协议与 socket 工具
 +  'backends/anland/common/socket_utils.c',
 +]
+diff --git a/src/backends/anland/meta-anland-clipboard.c b/src/backends/anland/meta-anland-clipboard.c
+--- a/src/backends/anland/meta-anland-clipboard.c
++++ b/src/backends/anland/meta-anland-clipboard.c
+@@ -0,0 +1,314 @@
++/* -*- mode: C; c-file-style: "gnu"; indent-tabs-mode: nil; -*- */
++
++#include "config.h"
++
++#include "backends/anland/meta-anland-clipboard.h"
++
++#include "meta/display.h"
++#include "meta/meta-backend.h"
++#include "meta/meta-context.h"
++#include "meta/meta-selection.h"
++#include "meta/meta-selection-source-memory.h"
++
++#include <string.h>
++
++#define ANLAND_CLIPBOARD_LIMIT (1024 * 1024)
++
++typedef struct
++{
++  MetaAnlandClipboard *clipboard;
++  guint generation;
++  GOutputStream *output;
++} ClipboardTransfer;
++
++struct _MetaAnlandClipboard
++{
++  int ref_count;
++  MetaSelection *selection;
++  MetaSelectionSource *source;
++  anland_device *device;
++  GCancellable *transfer_cancellable;
++  GBytes *cached_contents;
++  guint generation;
++  gulong owner_changed_id;
++  gboolean disposed;
++};
++
++static MetaAnlandClipboard *
++meta_anland_clipboard_ref (MetaAnlandClipboard *clipboard)
++{
++  clipboard->ref_count++;
++  return clipboard;
++}
++
++static void
++meta_anland_clipboard_unref (MetaAnlandClipboard *clipboard)
++{
++  if (--clipboard->ref_count != 0)
++    return;
++
++  g_clear_object (&clipboard->transfer_cancellable);
++  g_clear_object (&clipboard->source);
++  g_clear_pointer (&clipboard->cached_contents, g_bytes_unref);
++  g_clear_object (&clipboard->selection);
++  g_free (clipboard);
++}
++
++static gboolean
++contents_are_valid (GBytes *contents)
++{
++  const char *data;
++  gsize size;
++
++  data = g_bytes_get_data (contents, &size);
++  if (size == 0)
++    return TRUE;
++
++  return size <= ANLAND_CLIPBOARD_LIMIT &&
++         !memchr (data, '\0', size) &&
++         g_utf8_validate (data, size, NULL);
++}
++
++static gboolean
++contents_equal (GBytes *a,
++                GBytes *b)
++{
++  return a && b && g_bytes_equal (a, b);
++}
++
++static void
++send_contents (MetaAnlandClipboard *clipboard,
++               GBytes              *contents)
++{
++  const void *data;
++  gsize size;
++
++  if (!clipboard->device || !anland_device_is_connected (clipboard->device))
++    return;
++
++  data = g_bytes_get_data (contents, &size);
++  anland_device_set_clipboard (clipboard->device, data, size);
++}
++
++static void
++set_cached_contents (MetaAnlandClipboard *clipboard,
++                     GBytes              *contents)
++{
++  if (contents_equal (clipboard->cached_contents, contents))
++    return;
++
++  g_clear_pointer (&clipboard->cached_contents, g_bytes_unref);
++  clipboard->cached_contents = g_bytes_ref (contents);
++}
++
++static void
++clipboard_transfer_free (ClipboardTransfer *transfer)
++{
++  g_clear_object (&transfer->output);
++  meta_anland_clipboard_unref (transfer->clipboard);
++  g_free (transfer);
++}
++
++static void
++on_selection_transfer_complete (MetaSelection *selection,
++                                GAsyncResult  *result,
++                                gpointer       user_data)
++{
++  ClipboardTransfer *transfer = user_data;
++  MetaAnlandClipboard *clipboard = transfer->clipboard;
++  g_autoptr (GError) error = NULL;
++  g_autoptr (GBytes) contents = NULL;
++
++  if (!meta_selection_transfer_finish (selection, result, &error))
++    {
++      if (!error || !g_error_matches (error, G_IO_ERROR, G_IO_ERROR_CANCELLED))
++        g_warning ("Anland failed to transfer clipboard: %s",
++                   error ? error->message : "unknown error");
++      goto out;
++    }
++
++  if (clipboard->disposed || transfer->generation != clipboard->generation)
++    goto out;
++
++  g_output_stream_close (transfer->output, NULL, NULL);
++  contents = g_memory_output_stream_steal_as_bytes (
++    G_MEMORY_OUTPUT_STREAM (transfer->output));
++  if (!contents_are_valid (contents))
++    {
++      g_warning ("Anland ignored invalid or oversized clipboard contents");
++      goto out;
++    }
++
++  set_cached_contents (clipboard, contents);
++  send_contents (clipboard, contents);
++
++out:
++  clipboard_transfer_free (transfer);
++}
++
++static const char *
++choose_mimetype (MetaSelection *selection)
++{
++  GList *mimetypes;
++  GList *l;
++  const char *chosen = NULL;
++
++  mimetypes = meta_selection_get_mimetypes (selection,
++                                            META_SELECTION_CLIPBOARD);
++  for (l = mimetypes; l; l = l->next)
++    {
++      if (g_str_equal (l->data, "text/plain;charset=utf-8"))
++        {
++          chosen = "text/plain;charset=utf-8";
++          break;
++        }
++
++      if (!chosen && g_str_equal (l->data, "text/plain"))
++        chosen = "text/plain";
++    }
++  g_list_free_full (mimetypes, g_free);
++
++  return chosen;
++}
++
++static void
++cancel_selection_transfer (MetaAnlandClipboard *clipboard)
++{
++  if (clipboard->transfer_cancellable)
++    g_cancellable_cancel (clipboard->transfer_cancellable);
++  g_clear_object (&clipboard->transfer_cancellable);
++}
++
++static void
++on_selection_owner_changed (MetaSelection       *selection,
++                            MetaSelectionType    selection_type,
++                            MetaSelectionSource *owner,
++                            MetaAnlandClipboard *clipboard)
++{
++  ClipboardTransfer *transfer;
++  const char *mimetype;
++  GOutputStream *output;
++
++  if (selection_type != META_SELECTION_CLIPBOARD || clipboard->disposed)
++    return;
++
++  cancel_selection_transfer (clipboard);
++  clipboard->generation++;
++
++  if (owner == clipboard->source)
++    return;
++
++  g_clear_object (&clipboard->source);
++  if (!owner)
++    {
++      g_autoptr (GBytes) empty = g_bytes_new_static ("", 0);
++
++      set_cached_contents (clipboard, empty);
++      send_contents (clipboard, empty);
++      return;
++    }
++
++  mimetype = choose_mimetype (selection);
++  if (!mimetype)
++    return;
++
++  output = g_memory_output_stream_new_resizable ();
++  clipboard->transfer_cancellable = g_cancellable_new ();
++  transfer = g_new0 (ClipboardTransfer, 1);
++  transfer->clipboard = meta_anland_clipboard_ref (clipboard);
++  transfer->generation = clipboard->generation;
++  transfer->output = g_object_ref (output);
++  meta_selection_transfer_async (selection, META_SELECTION_CLIPBOARD, mimetype,
++                                 ANLAND_CLIPBOARD_LIMIT, output,
++                                 clipboard->transfer_cancellable,
++                                 (GAsyncReadyCallback) on_selection_transfer_complete,
++                                 transfer);
++  g_object_unref (output);
++}
++
++MetaAnlandClipboard *
++meta_anland_clipboard_new (MetaBackend *backend)
++{
++  MetaAnlandClipboard *clipboard;
++  MetaContext *context;
++  MetaDisplay *display;
++
++  context = meta_backend_get_context (backend);
++  display = meta_context_get_display (context);
++  if (!display)
++    return NULL;
++
++  clipboard = g_new0 (MetaAnlandClipboard, 1);
++  clipboard->ref_count = 1;
++  clipboard->selection = g_object_ref (meta_display_get_selection (display));
++  clipboard->owner_changed_id = g_signal_connect_after (
++    clipboard->selection, "owner-changed",
++    G_CALLBACK (on_selection_owner_changed), clipboard);
++  return clipboard;
++}
++
++void
++meta_anland_clipboard_free (MetaAnlandClipboard *clipboard)
++{
++  if (!clipboard)
++    return;
++
++  clipboard->disposed = TRUE;
++  meta_anland_clipboard_set_device (clipboard, NULL);
++  if (clipboard->owner_changed_id)
++    {
++      g_signal_handler_disconnect (clipboard->selection,
++                                   clipboard->owner_changed_id);
++      clipboard->owner_changed_id = 0;
++    }
++  meta_anland_clipboard_unref (clipboard);
++}
++
++void
++meta_anland_clipboard_set_device (MetaAnlandClipboard *clipboard,
++                                  anland_device       *device)
++{
++  if (!clipboard || clipboard->device == device)
++    return;
++
++  clipboard->generation++;
++  cancel_selection_transfer (clipboard);
++  clipboard->device = device;
++
++  /*
++   * The consumer reads the Android clipboard as part of its reconnect path.
++   * Do not race that initial sync by replaying cached compositor contents here:
++   * when the app was in the background, doing so can overwrite a newer Android
++   * clipboard before it has a chance to send it to Mutter.
++   */
++}
++
++gboolean
++meta_anland_clipboard_set_from_consumer (MetaAnlandClipboard *clipboard,
++                                         GBytes              *contents)
++{
++  g_autoptr (GError) error = NULL;
++  g_autoptr (MetaSelectionSource) source = NULL;
++
++  if (!clipboard || !contents_are_valid (contents))
++    return FALSE;
++
++  if (contents_equal (clipboard->cached_contents, contents))
++    return TRUE;
++
++  source = meta_selection_source_memory_new ("text/plain;charset=utf-8",
++                                              contents, &error);
++  if (!source)
++    {
++      g_warning ("Anland failed to create clipboard source: %s", error->message);
++      return FALSE;
++    }
++
++  cancel_selection_transfer (clipboard);
++  clipboard->generation++;
++  set_cached_contents (clipboard, contents);
++  g_set_object (&clipboard->source, source);
++  meta_selection_set_owner (clipboard->selection, META_SELECTION_CLIPBOARD,
++                            source);
++  return TRUE;
++}
+\ No newline at end of file
+diff --git a/src/backends/anland/meta-anland-clipboard.h b/src/backends/anland/meta-anland-clipboard.h
+--- a/src/backends/anland/meta-anland-clipboard.h
++++ b/src/backends/anland/meta-anland-clipboard.h
+@@ -0,0 +1,19 @@
++/* -*- mode: C; c-file-style: "gnu"; indent-tabs-mode: nil; -*- */
++
++#pragma once
++
++#include <gio/gio.h>
++
++#include "backends/anland/libdisplay_producer/anland_device.h"
++
++typedef struct _MetaAnlandClipboard MetaAnlandClipboard;
++typedef struct _MetaBackend MetaBackend;
++
++MetaAnlandClipboard * meta_anland_clipboard_new (MetaBackend *backend);
++void meta_anland_clipboard_free (MetaAnlandClipboard *clipboard);
++
++void meta_anland_clipboard_set_device (MetaAnlandClipboard *clipboard,
++                                       anland_device       *device);
++
++gboolean meta_anland_clipboard_set_from_consumer (MetaAnlandClipboard *clipboard,
++                                                   GBytes              *contents);
+\ No newline at end of file
 diff --git a/src/backends/anland/meta-anland-input.c b/src/backends/anland/meta-anland-input.c
-new file mode 100644
-index 0000000..354cc5c
---- /dev/null
+--- a/src/backends/anland/meta-anland-input.c
 +++ b/src/backends/anland/meta-anland-input.c
-@@ -0,0 +1,1406 @@
+@@ -0,0 +1,1687 @@
 +/* -*- mode: C; c-file-style: "gnu"; indent-tabs-mode: nil; -*- */
 +
 +#include "config.h"
@@ -6790,6 +7082,7 @@ index 0000000..354cc5c
 +#include "backends/native/meta-virtual-input-device-native.h"
 +#include "backends/native/meta-seat-native.h"
 +#include "clutter/clutter-event-private.h"
++#include "clutter/clutter-seat.h"
 +#include "meta/meta-context.h"
 +#include "wayland/meta-wayland-private.h"
 +
@@ -6831,11 +7124,21 @@ index 0000000..354cc5c
 +  anland_tablet tablet_assembler;
 +  gboolean pressed_keys[KEY_CNT];
 +  gboolean pressed_buttons[KEY_CNT];
-+  gboolean touch_emulated_button_pressed;
 +  GHashTable *touch_slots;
 +  gboolean active_touch_slots[CLUTTER_VIRTUAL_INPUT_DEVICE_MAX_TOUCH_SLOTS];
 +  GArray *touch_batch;
 +  guint touch_batch_timeout_id;
++  /* 直接触摸：第一位手指同时驱动指针（touch→pointer 仿真，等价 X server 的
++   * 触摸仿真指针）。只绑一根手指，多指手势仍只走 touchscreen。 */
++  int touch_emulated_id;
++  gboolean touch_emulated_button;
++  gboolean touches_unfocus_inhibited;
++  /* 多指上滑 = 「显示应用」（Ubuntu dock 左下角那个按钮）。 */
++  int swipe_pointer_id;
++  int swipe_fingers;
++  float swipe_start_x;
++  float swipe_start_y;
++  gboolean swipe_fired;
 +
 +  GQueue text_events;
 +  size_t text_pending_bytes;
@@ -6972,7 +7275,6 @@ index 0000000..354cc5c
 +
 +static void flush_tablet_frames (MetaAnlandInput *input);
 +static void reset_text (MetaAnlandInput *input);
-+static void emulate_pointer_release (MetaAnlandInput *input);
 +static void forward_or_queue_key (MetaAnlandInput             *input,
 +                                  const anland_device_input_t *event);
 +
@@ -7317,6 +7619,254 @@ index 0000000..354cc5c
 +  flush_tablet_frames (input);
 +}
 +
++static void cancel_touches (MetaAnlandInput *input);
++
++static guint
++count_active_touch_slots (MetaAnlandInput *input)
++{
++  guint slot;
++  guint count = 0;
++
++  for (slot = 0; slot < G_N_ELEMENTS (input->active_touch_slots); slot++)
++    {
++      if (input->active_touch_slots[slot])
++        count++;
++    }
++
++  return count;
++}
++
++static void
++get_stage_size (MetaAnlandInput *input,
++                float           *width,
++                float           *height)
++{
++  MetaMonitorManager *monitor_manager;
++  MetaLogicalMonitor *logical_monitor;
++  MtkRectangle layout;
++
++  *width = 0.0f;
++  *height = 0.0f;
++
++  monitor_manager = meta_backend_get_monitor_manager (input->backend);
++  logical_monitor =
++    meta_monitor_manager_get_primary_logical_monitor (monitor_manager);
++  if (!logical_monitor)
++    return;
++
++  layout = meta_logical_monitor_get_layout (logical_monitor);
++  *width = (float) layout.width;
++  *height = (float) layout.height;
++}
++
++static void
++inject_show_applications (MetaAnlandInput *input)
++{
++  guint64 time_us = g_get_monotonic_time ();
++
++  clutter_virtual_input_device_notify_key (input->keyboard, time_us,
++                                           KEY_LEFTMETA, CLUTTER_KEY_STATE_PRESSED);
++  clutter_virtual_input_device_notify_key (input->keyboard, time_us,
++                                           KEY_A, CLUTTER_KEY_STATE_PRESSED);
++  clutter_virtual_input_device_notify_key (input->keyboard, time_us,
++                                           KEY_A, CLUTTER_KEY_STATE_RELEASED);
++  clutter_virtual_input_device_notify_key (input->keyboard, time_us,
++                                           KEY_LEFTMETA, CLUTTER_KEY_STATE_RELEASED);
++}
++
++static void
++swipe_gesture_reset (MetaAnlandInput *input)
++{
++  input->swipe_pointer_id = -1;
++  input->swipe_fingers = 0;
++  input->swipe_fired = FALSE;
++}
++
++static void
++swipe_gesture_down (MetaAnlandInput *input,
++                    int              pointer_id,
++                    float            x,
++                    float            y)
++{
++  guint fingers;
++
++  if (input->swipe_pointer_id >= 0)
++    return;
++
++  fingers = count_active_touch_slots (input);
++  if (fingers != 2 && fingers != 3)
++    return;
++
++  input->swipe_pointer_id = pointer_id;
++  input->swipe_fingers = (int) fingers;
++  input->swipe_start_x = x;
++  input->swipe_start_y = y;
++  input->swipe_fired = FALSE;
++}
++
++static void
++swipe_gesture_motion (MetaAnlandInput *input,
++                      int              pointer_id,
++                      float            x,
++                      float            y)
++{
++  float width, height;
++  float dx, dy;
++  float min_dy, max_dx;
++  gboolean from_bottom;
++
++  if (input->swipe_pointer_id != pointer_id || input->swipe_fired)
++    return;
++
++  get_stage_size (input, &width, &height);
++  if (height <= 0.0f)
++    return;
++
++  dx = x - input->swipe_start_x;
++  dy = input->swipe_start_y - y;  /* 上滑为正 */
++  from_bottom = input->swipe_start_y > height * 0.65f;
++
++  if (input->swipe_fingers == 3)
++    {
++      /* 三指：屏幕上任意位置，明显上推即可 */
++      min_dy = height * 0.20f;
++      max_dx = height * 0.30f;
++    }
++  else
++    {
++      /* 两指：必须从底部开始往上推，避免和应用内的两指滚动打架 */
++      min_dy = height * 0.30f;
++      max_dx = height * 0.15f;
++      if (!from_bottom)
++        return;
++    }
++
++  if (dy < min_dy || fabsf (dx) > max_dx)
++    return;
++
++  input->swipe_fired = TRUE;
++
++  /* 手势已经在我们这边兑现：撤掉给合成器的触摸流，别让 Shell 再走一遍，
++   * 同时松开仿真出来的左键，避免把窗口拖走。 */
++  cancel_touches (input);
++  g_array_set_size (input->touch_batch, 0);
++
++  inject_show_applications (input);
++
++  g_message ("Anland input: %d-finger swipe up -> show applications",
++             input->swipe_fingers);
++}
++
++static gboolean
++touch_pointer_emulation_enabled (void)
++{
++  static int cached = -1;
++
++  if (cached < 0)
++    {
++      const char *value = g_getenv ("HUSK_WD_TOUCH_POINTER");
++
++      /* 默认关闭：直接触摸按 X11 上游语义只发真触摸（NullInputStrategy），
++       * 指针仿真会把手势变成鼠标按下，点击/滚动都会被改掉。
++       * 需要 A/B 时用 HUSK_WD_TOUCH_POINTER=1 打开。 */
++      cached = (value && *value == '1') ? 1 : 0;
++    }
++
++  return cached == 1;
++}
++
++static void
++touch_emulate_pointer_flush_motion (MetaAnlandInput *input,
++                                    float            x,
++                                    float            y)
++{
++  meta_virtual_input_device_native_notify_absolute_relative_motion (
++    META_VIRTUAL_INPUT_DEVICE_NATIVE (input->pointer),
++    g_get_monotonic_time (), x, y, 0.0f, 0.0f);
++}
++
++static void
++touch_emulate_pointer_press (MetaAnlandInput *input,
++                             int              pointer_id,
++                             float            x,
++                             float            y)
++{
++  if (!touch_pointer_emulation_enabled ())
++    return;
++
++  /* 已经绑给另一根手指时不抢占：多指手势只走 touchscreen。 */
++  if (input->touch_emulated_id >= 0 && input->touch_emulated_id != pointer_id)
++    return;
++
++  input->touch_emulated_id = pointer_id;
++
++  /* 触摸模式下 Shell 会把指针标成不可见，mutter 的 Wayland 指针聚焦断言
++   * （meta_wayland_pointer_set_focus）随后一律失败 → 点击到不了客户窗口。
++   * 触摸期间抑制 unfocus，正好满足该断言的前置条件。 */
++  if (!input->touches_unfocus_inhibited)
++    {
++      clutter_seat_inhibit_unfocus (input->seat);
++      input->touches_unfocus_inhibited = TRUE;
++    }
++
++  touch_emulate_pointer_flush_motion (input, x, y);
++
++  if (!input->touch_emulated_button)
++    {
++      input->pressed_buttons[BTN_LEFT] = TRUE;
++      clutter_virtual_input_device_notify_button (
++        input->pointer, g_get_monotonic_time (),
++        meta_evdev_button_to_clutter (BTN_LEFT), CLUTTER_BUTTON_STATE_PRESSED);
++      input->touch_emulated_button = TRUE;
++    }
++}
++
++static void
++touch_emulate_pointer_motion (MetaAnlandInput *input,
++                              int              pointer_id,
++                              float            x,
++                              float            y)
++{
++  if (input->touch_emulated_id != pointer_id)
++    return;
++
++  touch_emulate_pointer_flush_motion (input, x, y);
++}
++
++static void
++touch_emulate_pointer_release (MetaAnlandInput *input,
++                               int              pointer_id)
++{
++  if (input->touch_emulated_id != pointer_id)
++    return;
++
++  if (input->touch_emulated_button)
++    {
++      input->pressed_buttons[BTN_LEFT] = FALSE;
++      clutter_virtual_input_device_notify_button (
++        input->pointer, g_get_monotonic_time (),
++        meta_evdev_button_to_clutter (BTN_LEFT), CLUTTER_BUTTON_STATE_RELEASED);
++      input->touch_emulated_button = FALSE;
++    }
++
++  if (input->touches_unfocus_inhibited)
++    {
++      clutter_seat_uninhibit_unfocus (input->seat);
++      input->touches_unfocus_inhibited = FALSE;
++    }
++
++  input->touch_emulated_id = -1;
++}
++
++static void
++touch_emulate_pointer_cancel_all (MetaAnlandInput *input)
++{
++  if (input->touch_emulated_id < 0)
++    return;
++
++  touch_emulate_pointer_release (input, input->touch_emulated_id);
++}
++
 +static void
 +clear_touch_slot (MetaAnlandInput *input,
 +                  int              slot)
@@ -7363,7 +7913,7 @@ index 0000000..354cc5c
 +      META_VIRTUAL_INPUT_DEVICE_NATIVE (input->touchscreen),
 +      g_get_monotonic_time (), events, n_events);
 +
-+  emulate_pointer_release (input);
++  touch_emulate_pointer_cancel_all (input);
 +
 +  if (input->touch_slots)
 +    g_hash_table_remove_all (input->touch_slots);
@@ -7543,44 +8093,6 @@ index 0000000..354cc5c
 +    pressed ? CLUTTER_KEY_STATE_PRESSED : CLUTTER_KEY_STATE_RELEASED);
 +}
 +
-+/* libinput 对真触摸屏做的「触摸 → core pointer」仿真（我们是虚拟设备，没有这条路径）。
-+ * GNOME 的窗口移动 / 边缘拉伸全走 core pointer 的 grab-op；只发 TOUCH 不驱动指针时，
-+ * GNOME 用 pointer 位置当结束点，拉伸会把窗口压成 0 尺寸、客户端直接退出（已复现）。
-+ * 触摸事件本身照发，客户端拿到的仍是真触摸；光标由 mutter 的 touch-mode 隐藏。 */
-+static void
-+emulate_pointer_from_touch (MetaAnlandInput *input,
-+                            float            x,
-+                            float            y,
-+                            gboolean         begin)
-+{
-+  if (!input->pointer)
-+    return;
-+
-+  meta_virtual_input_device_native_notify_absolute_relative_motion (
-+    META_VIRTUAL_INPUT_DEVICE_NATIVE (input->pointer),
-+    g_get_monotonic_time (), x, y, 0.0f, 0.0f);
-+
-+  if (begin && !input->touch_emulated_button_pressed)
-+    {
-+      input->touch_emulated_button_pressed = TRUE;
-+      clutter_virtual_input_device_notify_button (
-+        input->pointer, g_get_monotonic_time (), CLUTTER_BUTTON_PRIMARY,
-+        CLUTTER_BUTTON_STATE_PRESSED);
-+    }
-+}
-+
-+static void
-+emulate_pointer_release (MetaAnlandInput *input)
-+{
-+  if (!input->pointer || !input->touch_emulated_button_pressed)
-+    return;
-+
-+  input->touch_emulated_button_pressed = FALSE;
-+  clutter_virtual_input_device_notify_button (
-+    input->pointer, g_get_monotonic_time (), CLUTTER_BUTTON_PRIMARY,
-+    CLUTTER_BUTTON_STATE_RELEASED);
-+}
-+
 +static void
 +handle_touch (MetaAnlandInput         *input,
 +              const anland_device_input_t *event,
@@ -7621,37 +8133,35 @@ index 0000000..354cc5c
 +      g_hash_table_insert (input->touch_slots,
 +                           GINT_TO_POINTER (event->touch.pointer_id),
 +                           GUINT_TO_POINTER (slot + 1));
++      touch_emulate_pointer_press (input, event->touch.pointer_id, x, y);
++      swipe_gesture_down (input, event->touch.pointer_id, x, y);
 +      touch_event = (MetaVirtualTouchEvent) {
 +        .type = META_VIRTUAL_TOUCH_EVENT_DOWN,
 +        .slot = slot,
 +        .x = x,
 +        .y = y,
 +      };
-+      /* slot 0 的手指驱动指针，多指只做触摸，避免指针乱跳 */
-+      if (slot == 0)
-+        emulate_pointer_from_touch (input, x, y, TRUE);
 +      break;
 +    case ANLAND_DEVICE_ACTION_MOVE:
 +      if (!value)
 +        return;
++      touch_emulate_pointer_motion (input, event->touch.pointer_id, x, y);
++      swipe_gesture_motion (input, event->touch.pointer_id, x, y);
 +      touch_event = (MetaVirtualTouchEvent) {
 +        .type = META_VIRTUAL_TOUCH_EVENT_MOTION,
 +        .slot = GPOINTER_TO_UINT (value) - 1,
 +        .x = x,
 +        .y = y,
 +      };
-+      if (touch_event.slot == 0)
-+        emulate_pointer_from_touch (input, x, y, FALSE);
 +      break;
 +    case ANLAND_DEVICE_ACTION_UP:
 +      if (!value)
 +        return;
++      touch_emulate_pointer_release (input, event->touch.pointer_id);
 +      touch_event = (MetaVirtualTouchEvent) {
 +        .type = META_VIRTUAL_TOUCH_EVENT_UP,
 +        .slot = GPOINTER_TO_UINT (value) - 1,
 +      };
-+      if (touch_event.slot == 0)
-+        emulate_pointer_release (input);
 +      break;
 +    default:
 +      return;
@@ -7666,7 +8176,19 @@ index 0000000..354cc5c
 +    }
 +
 +  g_array_append_val (input->touch_batch, touch_event);
++
++  if (event->touch.action != ANLAND_DEVICE_ACTION_MOVE)
++    {
++      g_message ("Anland input: touch %s id=%d slot=%d at (%.0f,%.0f) active=%u",
++                 event->touch.action == ANLAND_DEVICE_ACTION_DOWN ? "down" : "up",
++                 event->touch.pointer_id, touch_event.slot,
++                 event->touch.x, event->touch.y, count_active_touch_slots (input));
++    }
++
 +  schedule_touch_batch_timeout (input);
++
++  if (count_active_touch_slots (input) == 0)
++    swipe_gesture_reset (input);
 +}
 +
 +MetaAnlandInput *
@@ -7689,6 +8211,8 @@ index 0000000..354cc5c
 +  input = g_new0 (MetaAnlandInput, 1);
 +  input->backend = backend;
 +  input->seat = seat;
++  input->touch_emulated_id = -1;
++  input->swipe_pointer_id = -1;
 +  input->touch_slots = g_hash_table_new (g_direct_hash, g_direct_equal);
 +  input->touch_batch = g_array_new (FALSE, FALSE, sizeof (MetaVirtualTouchEvent));
 +  input->tablet_tools = g_hash_table_new (g_direct_hash, g_direct_equal);
@@ -8227,9 +8751,7 @@ index 0000000..354cc5c
 +    }
 +}
 diff --git a/src/backends/anland/meta-anland-input.h b/src/backends/anland/meta-anland-input.h
-new file mode 100644
-index 0000000..31555f1
---- /dev/null
+--- a/src/backends/anland/meta-anland-input.h
 +++ b/src/backends/anland/meta-anland-input.h
 @@ -0,0 +1,36 @@
 +/* -*- mode: C; c-file-style: "gnu"; indent-tabs-mode: nil; -*- */
@@ -8270,9 +8792,7 @@ index 0000000..31555f1
 +void meta_anland_input_reset (MetaAnlandInput *input);
 \ No newline at end of file
 diff --git a/src/backends/anland/meta-anland-keyboard.h b/src/backends/anland/meta-anland-keyboard.h
-new file mode 100644
-index 0000000..938adfa
---- /dev/null
+--- a/src/backends/anland/meta-anland-keyboard.h
 +++ b/src/backends/anland/meta-anland-keyboard.h
 @@ -0,0 +1,23 @@
 +/* -*- mode: C; c-file-style: "gnu"; indent-tabs-mode: nil; -*- */
@@ -8299,9 +8819,7 @@ index 0000000..938adfa
 +void meta_anland_keyboard_restore_keymap (MetaWaylandKeyboard *keyboard,
 +                                          struct wl_client    *client);
 diff --git a/src/backends/anland/meta-anland-keyboard.inc b/src/backends/anland/meta-anland-keyboard.inc
-new file mode 100644
-index 0000000..8203a33
---- /dev/null
+--- a/src/backends/anland/meta-anland-keyboard.inc
 +++ b/src/backends/anland/meta-anland-keyboard.inc
 @@ -0,0 +1,125 @@
 +/* -*- mode: C; c-file-style: "gnu"; indent-tabs-mode: nil; -*- */
@@ -8430,17 +8948,18 @@ index 0000000..8203a33
 +    }
 +}
 diff --git a/src/backends/anland/meta-backend-anland.c b/src/backends/anland/meta-backend-anland.c
-new file mode 100644
-index 0000000..b79dc9b
---- /dev/null
+--- a/src/backends/anland/meta-backend-anland.c
 +++ b/src/backends/anland/meta-backend-anland.c
-@@ -0,0 +1,1727 @@
+@@ -0,0 +1,1813 @@
 +/* -*- mode: C; c-file-style: "gnu"; indent-tabs-mode: nil; -*- */
 +
 +#include "config.h"
 +
 +#include "backends/anland/meta-backend-anland.h"
 +
++#include <glib/gstdio.h>
++
++#include "backends/anland/meta-anland-clipboard.h"
 +#include "backends/anland/meta-anland-input.h"
 +#include "backends/anland/libdisplay_producer/anland_de_backend.h"
 +#include "backends/anland/libdisplay_producer/anland_hdr.h"
@@ -8517,6 +9036,7 @@ index 0000000..b79dc9b
 +  anland_device_output_t output;
 +  guint reconnect_source_id;
 +  MetaAnlandInput *input;
++  MetaAnlandClipboard *clipboard;
 +  struct wl_protocol_logger *protocol_logger;
 +  GHashTable *constraint_watches;
 +  guint active_constraints;
@@ -8764,6 +9284,10 @@ index 0000000..b79dc9b
 +                             backend, 0);
 +  update_active_scheduling (backend, FALSE);
 +
++  backend->clipboard = meta_anland_clipboard_new (META_BACKEND (backend));
++  if (!backend->clipboard)
++    g_warning ("Failed to initialize Anland clipboard bridge");
++
 +  if (compositor && !backend->protocol_logger)
 +    backend->protocol_logger = wl_display_add_protocol_logger (
 +      meta_wayland_compositor_get_wayland_display (compositor),
@@ -8836,10 +9360,8 @@ index 0000000..b79dc9b
 +
 +  text = g_bytes_get_data (contents, NULL);
 +  if (event->type == ANLAND_DEVICE_IN_CLIPBOARD)
-+    {
-+      /* 剪贴板桥第一阶段未接；先丢弃，避免把剪贴板内容当作键盘文本注入。 */
-+      return TRUE;
-+    }
++    return meta_anland_clipboard_set_from_consumer (backend->clipboard,
++                                                    contents);
 +
 +  input_text = g_strndup (text, size);
 +
@@ -9260,6 +9782,9 @@ index 0000000..b79dc9b
 +static void
 +deactivate_consumer (MetaBackendAnland *backend)
 +{
++  if (backend->clipboard)
++    meta_anland_clipboard_set_device (backend->clipboard, NULL);
++
 +  if (backend->input_source)
 +    {
 +      g_source_destroy (backend->input_source);
@@ -9380,7 +9905,9 @@ index 0000000..b79dc9b
 +  clutter_stage_view_add_redraw_clip (CLUTTER_STAGE_VIEW (backend->stage_view),
 +                                      NULL);
 +  uninhibit_frame_clock (backend);
-+  clutter_stage_view_schedule_update_now (CLUTTER_STAGE_VIEW (backend->stage_view));
++  /* 不再强制 schedule_update_now：它会在壳自己的绘制节奏之外再插一次立即重画，
++   * 这次重画往往只有背景 damage，落到刚换好的槽里 → 面板/dock 被背景覆盖
++   * （表现：那块跟着壁纸变、输入仍能穿透）。交给壳的帧时钟。 */
 +}
 +
 +static void
@@ -9516,6 +10043,68 @@ index 0000000..b79dc9b
 +      cogl_framebuffer_finish (framebuffer);
 +    }
 +
++  /* HUSK_WD_DUMP: temporary on-demand capture. The host creates
++   * /tmp/husk-wd-dump-request immediately before screencap, then removes it. */
++  if (g_file_test ("/tmp/husk-wd-dump-request", G_FILE_TEST_EXISTS))
++    {
++      int dw = cogl_framebuffer_get_width (framebuffer);
++      int dh = cogl_framebuffer_get_height (framebuffer);
++      guint8 *rgba = g_malloc ((gsize) dw * dh * 4);
++      gsize len;
++      gsize o;
++      guint8 *ppm;
++      int n;
++      gsize i;
++
++      cogl_framebuffer_read_pixels (framebuffer, 0, 0, dw, dh,
++                                    COGL_PIXEL_FORMAT_RGBA_8888, rgba);
++      {
++        guint64 alpha_sum = 0;
++        guint alpha_zero = 0;
++        guint alpha_min = 255;
++        guint alpha_max = 0;
++        gsize ai;
++        for (ai = 0; ai < (gsize) dw * dh; ai++)
++          {
++            guint a = rgba[ai * 4 + 3];
++            alpha_sum += a;
++            if (a == 0) alpha_zero++;
++            if (a < alpha_min) alpha_min = a;
++            if (a > alpha_max) alpha_max = a;
++          }
++        g_message ("HUSK_WD_ALPHA min=%u max=%u zero=%u avg=%.3f",
++                   alpha_min, alpha_max, alpha_zero,
++                   (double) alpha_sum / ((gsize) dw * dh));
++      }
++      g_file_set_contents ("/tmp/husk-wd-frame.rgba", (const char *) rgba,
++                           (gssize) dw * dh * 4, NULL);
++      len = 64 + (gsize) dw * dh * 3;
++      ppm = g_malloc0 (len);
++      n = g_snprintf ((char *) ppm, 64, "P6\n%d %d\n255\n", dw, dh);
++      o = (gsize) n;
++      for (i = 0; i < (gsize) dw * dh; i++)
++        {
++          ppm[o++] = rgba[i * 4 + 0];
++          ppm[o++] = rgba[i * 4 + 1];
++          ppm[o++] = rgba[i * 4 + 2];
++        }
++      g_file_set_contents ("/tmp/husk-wd-frame.ppm", (const char *) ppm,
++                           (gssize) o, NULL);
++      g_free (ppm);
++      g_free (rgba);
++      {
++        MtkRectangle lyt;
++        clutter_stage_view_get_layout (CLUTTER_STAGE_VIEW (stage_view), &lyt);
++        g_message ("HUSK_WD_DUMP frame=%" G_GINT64_FORMAT
++                   " buffer=%d/%u layout=%d,%d %dx%d scale=%.3f fb=%dx%d",
++                   global_frame_counter, backend->current_buffer,
++                   backend->buffer_count, lyt.x, lyt.y, lyt.width, lyt.height,
++                   clutter_stage_view_get_scale (CLUTTER_STAGE_VIEW (stage_view)),
++                   dw, dh);
++      }
++      g_unlink ("/tmp/husk-wd-dump-request");
++    }
++
 +  /* Submit through the shared commit contract instead of pushing the fence and
 +   * frame-done straight to the transport: the scene owns submit/presented
 +   * accounting, and this backend only reports what it rendered. The output layer
@@ -9533,7 +10122,7 @@ index 0000000..b79dc9b
 +    {
 +      if (fence_fd >= 0)
 +        close (fence_fd);
-+      clutter_frame_set_result (frame, CLUTTER_FRAME_RESULT_IDLE);
++      clutter_stage_view_notify_ready (stage_view);
 +      return TRUE;
 +    }
 +
@@ -9566,7 +10155,7 @@ index 0000000..b79dc9b
 +    {
 +      /* The commit was refused (back-pressure or no session): the frame did not
 +       * reach the consumer, so it must not be reported as pending presented. */
-+      clutter_frame_set_result (frame, CLUTTER_FRAME_RESULT_IDLE);
++      clutter_stage_view_notify_ready (stage_view);
 +      return TRUE;
 +    }
 +
@@ -9581,12 +10170,22 @@ index 0000000..b79dc9b
 +       * the frame; do not leave it counted as in flight here. */
 +      backend->frame_pending = FALSE;
 +      backend->pending_commit_id = 0;
-+      clutter_frame_set_result (frame, CLUTTER_FRAME_RESULT_IDLE);
++      clutter_stage_view_notify_ready (stage_view);
 +      return TRUE;
 +    }
 +
 +  inhibit_frame_clock (backend);
-+  clutter_frame_set_result (frame, CLUTTER_FRAME_RESULT_PENDING_PRESENTED);
++
++  /* mutter 46 owns the frame result here: MetaStageNative's redraw_view sets
++   * CLUTTER_FRAME_RESULT_PENDING_PRESENTED itself once this present hook
++   * returns (ClutterFrame results are one-shot in 46, unlike the 48/51
++   * semantics the upstream backend was written against). Setting it here as
++   * well triggered, twice per frame:
++   *   meta_stage_native_redraw_view: (!clutter_frame_has_result (frame))
++   *   clutter_frame_set_result:      (!frame->has_result)
++   * and corrupted the damage/frame bookkeeping. This hook now only commits and
++   * presents the rendered framebuffer; completion still runs through
++   * complete_pending_frame() -> clutter_stage_view_notify_presented(). */
 +  return TRUE;
 +}
 +
@@ -9889,6 +10488,8 @@ index 0000000..b79dc9b
 +      backend->buffer_damage[i] = mtk_region_create_rectangle (&layout);
 +    }
 +  backend->consumer_active = TRUE;
++  if (backend->clipboard)
++    meta_anland_clipboard_set_device (backend->clipboard, backend->device);
 +  backend->current_buffer = -1;
 +  backend->pending_commit_id = 0;
 +  /* This backend now serves the session whose buffers it just imported, so it
@@ -10115,6 +10716,7 @@ index 0000000..b79dc9b
 +  g_clear_pointer (&backend->constraint_watches, g_hash_table_unref);
 +  clear_device (backend);
 +  uninhibit_frame_clock (backend);
++  g_clear_pointer (&backend->clipboard, meta_anland_clipboard_free);
 +  g_clear_pointer (&backend->input, meta_anland_input_free);
 +  g_clear_object (&backend->placeholder_framebuffer);
 +  g_clear_object (&backend->stage_view);
@@ -10163,9 +10765,7 @@ index 0000000..b79dc9b
 +  return TRUE;
 +}
 diff --git a/src/backends/anland/meta-backend-anland.h b/src/backends/anland/meta-backend-anland.h
-new file mode 100644
-index 0000000..e5987ca
---- /dev/null
+--- a/src/backends/anland/meta-backend-anland.h
 +++ b/src/backends/anland/meta-backend-anland.h
 @@ -0,0 +1,14 @@
 +/* -*- mode: C; c-file-style: "gnu"; indent-tabs-mode: nil; -*- */
@@ -10183,10 +10783,9 @@ index 0000000..e5987ca
 +gboolean meta_backend_anland_setup (MetaBackendAnland  *backend,
 +                                    GError            **error);
 diff --git a/src/backends/meta-stage-impl.c b/src/backends/meta-stage-impl.c
-index 7aa2443..f85f77c 100644
 --- a/src/backends/meta-stage-impl.c
 +++ b/src/backends/meta-stage-impl.c
-@@ -335,6 +335,13 @@ swap_framebuffer (ClutterStageWindow *stage_window,
+@@ -335,6 +335,13 @@
      {
        MetaStageView *view = META_STAGE_VIEW (stage_view);
  
@@ -10200,7 +10799,38 @@ index 7aa2443..f85f77c 100644
        meta_topic (META_DEBUG_BACKEND,
                    "fake offscreen swap (framebuffer: %p)",
                    framebuffer);
-@@ -599,7 +606,14 @@ meta_stage_impl_redraw_view_primary (MetaStageImpl    *stage_impl,
+@@ -539,6 +546,10 @@
+     cogl_clutter_winsys_has_feature (COGL_WINSYS_FEATURE_BUFFER_AGE);
+ 
+   redraw_clip = clutter_stage_view_take_accumulated_redraw_clip (stage_view);
++  /* HUSK-WD: the consumer slots are foreign dma-buf framebuffers with no buffer
++   * age, so any partially repainted slot keeps the previous frame's content
++   * (animated dock/panel ghost). Always repaint the whole view. */
++  g_clear_pointer (&redraw_clip, mtk_region_unref);
+ 
+   /* NB: a NULL redraw clip == full stage redraw */
+   if (!redraw_clip)
+@@ -546,6 +557,19 @@
+   else
+     is_full_redraw = FALSE;
+ 
++  if (g_getenv ("HUSK_WD_PAINT_DEBUG"))
++    {
++      static gint64 last_log = 0;
++      gint64 now = g_get_monotonic_time ();
++      if (now - last_log > 1000000)
++        {
++          last_log = now;
++          g_printerr ("HUSK_WD_PAINT fb=%dx%d scale=%.2f full=%d\n",
++                      fb_width, fb_height, fb_scale, is_full_redraw);
++        }
++    }
++
++
+   damage_history = meta_stage_view_get_damage_history (view);
+ 
+   if (has_buffer_age)
+@@ -599,7 +623,14 @@
          queued_redraw_clip = mtk_region_ref (redraw_clip);
      }
  
@@ -10217,7 +10847,6 @@ index 7aa2443..f85f77c 100644
    /* XXX: It seems there will be a race here in that the stage
     * window may be resized before the cogl_onscreen_swap_region
 diff --git a/src/backends/native/meta-backend-native-private.h b/src/backends/native/meta-backend-native-private.h
-index 10a246e..e31e6b9 100644
 --- a/src/backends/native/meta-backend-native-private.h
 +++ b/src/backends/native/meta-backend-native-private.h
 @@ -25,6 +25,28 @@
@@ -10250,10 +10879,9 @@ index 10a246e..e31e6b9 100644
  MetaDevicePool * meta_backend_native_get_device_pool (MetaBackendNative *native);
  
 diff --git a/src/backends/native/meta-backend-native.c b/src/backends/native/meta-backend-native.c
-index 7a8b89d..2669281 100644
 --- a/src/backends/native/meta-backend-native.c
 +++ b/src/backends/native/meta-backend-native.c
-@@ -79,23 +79,6 @@ enum
+@@ -79,23 +79,6 @@
  
  static GParamSpec *obj_props[N_PROPS];
  
@@ -10278,10 +10906,9 @@ index 7a8b89d..2669281 100644
  static GInitableIface *initable_parent_iface;
  
 diff --git a/src/backends/native/meta-renderer-native.c b/src/backends/native/meta-renderer-native.c
-index aa76d01..a724d2d 100644
 --- a/src/backends/native/meta-renderer-native.c
 +++ b/src/backends/native/meta-renderer-native.c
-@@ -657,11 +657,41 @@ meta_renderer_native_create_dma_buf_framebuffer (MetaRendererNative  *renderer_n
+@@ -657,11 +657,41 @@
    CoglTexture *cogl_tex;
    CoglOffscreen *cogl_fbo;
    const MetaFormatInfo *format_info;
@@ -10324,7 +10951,7 @@ index aa76d01..a724d2d 100644
    strides[0] = stride;
    offsets[0] = offset;
    egl_image = meta_egl_create_dmabuf_image (egl,
-@@ -673,7 +703,7 @@ meta_renderer_native_create_dma_buf_framebuffer (MetaRendererNative  *renderer_n
+@@ -673,7 +703,7 @@
                                              &dmabuf_fd,
                                              strides,
                                              offsets,
@@ -10334,14 +10961,12 @@ index aa76d01..a724d2d 100644
    if (egl_image == EGL_NO_IMAGE_KHR)
      return NULL;
 diff --git a/src/backends/native/meta-seat-impl.c b/src/backends/native/meta-seat-impl.c
-index eb7b308..fedec45 100644
 --- a/src/backends/native/meta-seat-impl.c
 +++ b/src/backends/native/meta-seat-impl.c
-@@ -782,6 +782,64 @@ meta_seat_impl_notify_absolute_motion_in_impl (MetaSeatImpl       *seat_impl,
-   queue_event (seat_impl, event);
+@@ -783,6 +783,64 @@
  }
  
-+void
+ void
 +meta_seat_impl_notify_absolute_relative_motion_in_impl (MetaSeatImpl       *seat_impl,
 +                                                        ClutterInputDevice *input_device,
 +                                                        uint64_t            time_us,
@@ -10399,14 +11024,14 @@ index eb7b308..fedec45 100644
 +  queue_event (seat_impl, event);
 +}
 +
- void
++void
  meta_seat_impl_notify_button_in_impl (MetaSeatImpl       *seat_impl,
                                        ClutterInputDevice *input_device,
+                                       uint64_t            time_us,
 diff --git a/src/backends/native/meta-seat-impl.h b/src/backends/native/meta-seat-impl.h
-index fa8b201..e4c7309 100644
 --- a/src/backends/native/meta-seat-impl.h
 +++ b/src/backends/native/meta-seat-impl.h
-@@ -162,6 +162,17 @@ void meta_seat_impl_notify_absolute_motion_in_impl (MetaSeatImpl       *seat_imp
+@@ -162,6 +162,17 @@
                                                      float               y,
                                                      double             *axes);
  
@@ -10425,26 +11050,25 @@ index fa8b201..e4c7309 100644
                                             ClutterInputDevice *input_device,
                                             uint64_t            time_us,
 diff --git a/src/backends/native/meta-virtual-input-device-native.c b/src/backends/native/meta-virtual-input-device-native.c
-index 87da70d..0da1d6c 100644
 --- a/src/backends/native/meta-virtual-input-device-native.c
 +++ b/src/backends/native/meta-virtual-input-device-native.c
-@@ -65,6 +65,15 @@ typedef struct
-   double y;
- } MetaVirtualEventMotion;
- 
-+typedef struct
-+{
-+  uint64_t time_us;
+@@ -68,6 +68,15 @@
+ typedef struct
+ {
+   uint64_t time_us;
 +  double x;
 +  double y;
 +  double dx;
 +  double dy;
 +} MetaVirtualEventAbsoluteRelativeMotion;
 +
- typedef struct
- {
-   uint64_t time_us;
-@@ -97,6 +106,12 @@ typedef struct
++typedef struct
++{
++  uint64_t time_us;
+   uint32_t button;
+   ClutterButtonState button_state;
+ } MetaVirtualEventButton;
+@@ -97,6 +106,12 @@
    double y;
  } MetaVirtualEventTouch;
  
@@ -10457,11 +11081,10 @@ index 87da70d..0da1d6c 100644
  G_DEFINE_TYPE (MetaVirtualInputDeviceNative,
                 meta_virtual_input_device_native,
                 CLUTTER_TYPE_VIRTUAL_INPUT_DEVICE)
-@@ -302,6 +317,56 @@ meta_virtual_input_device_native_notify_absolute_motion (ClutterVirtualInputDevi
-   g_object_unref (task);
+@@ -303,6 +318,56 @@
  }
  
-+static gboolean
+ static gboolean
 +notify_absolute_relative_motion_in_impl (GTask *task)
 +{
 +  MetaVirtualInputDeviceNative *virtual_native =
@@ -10511,10 +11134,11 @@ index 87da70d..0da1d6c 100644
 +  g_object_unref (task);
 +}
 +
- static gboolean
++static gboolean
  notify_button_in_impl (GTask *task)
  {
-@@ -954,6 +1019,97 @@ meta_virtual_input_device_native_notify_touch_up (ClutterVirtualInputDevice *vir
+   MetaVirtualInputDeviceNative *virtual_evdev =
+@@ -954,6 +1019,97 @@
    g_object_unref (task);
  }
  
@@ -10613,7 +11237,6 @@ index 87da70d..0da1d6c 100644
  meta_virtual_input_device_native_get_property (GObject    *object,
                                                 guint       prop_id,
 diff --git a/src/backends/native/meta-virtual-input-device-native.h b/src/backends/native/meta-virtual-input-device-native.h
-index a41b5ed..149c989 100644
 --- a/src/backends/native/meta-virtual-input-device-native.h
 +++ b/src/backends/native/meta-virtual-input-device-native.h
 @@ -19,6 +19,8 @@
@@ -10625,7 +11248,7 @@ index a41b5ed..149c989 100644
  #include "clutter/clutter-virtual-input-device.h"
  
  #define META_TYPE_VIRTUAL_INPUT_DEVICE_NATIVE (meta_virtual_input_device_native_get_type ())
-@@ -26,3 +28,33 @@ G_DECLARE_FINAL_TYPE (MetaVirtualInputDeviceNative,
+@@ -26,3 +28,33 @@
                        meta_virtual_input_device_native,
                        META, VIRTUAL_INPUT_DEVICE_NATIVE,
                        ClutterVirtualInputDevice)
@@ -10660,7 +11283,6 @@ index a41b5ed..149c989 100644
 +  const MetaVirtualTouchEvent  *events,
 +  gsize                         n_events);
 diff --git a/src/core/display.c b/src/core/display.c
-index e0dfc7c..48ed000 100644
 --- a/src/core/display.c
 +++ b/src/core/display.c
 @@ -35,6 +35,9 @@
@@ -10673,7 +11295,7 @@ index e0dfc7c..48ed000 100644
  #include "backends/meta-cursor-sprite-xcursor.h"
  #include "backends/meta-cursor-tracker-private.h"
  #include "backends/meta-input-capture.h"
-@@ -823,15 +826,29 @@ meta_display_init_x11_finish (MetaDisplay   *display,
+@@ -823,15 +826,29 @@
                                GError       **error)
  {
    MetaX11Display *x11_display;
@@ -10690,8 +11312,7 @@ index e0dfc7c..48ed000 100644
 +#ifdef HAVE_WD
 +      MetaContext *context = meta_display_get_context (display);
 +      MetaBackend *backend = meta_context_get_backend (context);
- 
--      return FALSE;
++
 +      if (*error == NULL && META_IS_BACKEND_ANLAND (backend))
 +        {
 +          g_message ("Continuing without X11 session services on Anland");
@@ -10701,14 +11322,14 @@ index e0dfc7c..48ed000 100644
 +        {
 +          if (*error == NULL)
 +            g_set_error (error, G_IO_ERROR, G_IO_ERROR_FAILED, "Unknown error");
-+
+ 
+-      return FALSE;
 +          return FALSE;
 +        }
      }
  
    if (display->x11_display)
 diff --git a/src/core/meta-context-main.c b/src/core/meta-context-main.c
-index 30c4109..4ee9cac 100644
 --- a/src/core/meta-context-main.c
 +++ b/src/core/meta-context-main.c
 @@ -47,6 +47,10 @@
@@ -10722,18 +11343,18 @@ index 30c4109..4ee9cac 100644
  #ifdef HAVE_WAYLAND
  #include "wayland/meta-wayland.h"
  #endif
-@@ -77,6 +81,10 @@ typedef struct _MetaContextMainOptions
-   gboolean unsafe_mode;
+@@ -78,6 +82,10 @@
  #ifdef HAVE_NATIVE_BACKEND
    GList *virtual_monitor_infos;
-+#endif
+ #endif
 +#ifdef HAVE_WD
 +  gboolean anland;
 +  char *anland_socket;
- #endif
++#endif
    char *trace_file;
    gboolean debug_control;
-@@ -151,6 +159,29 @@ check_configuration (MetaContextMain  *context_main,
+ } MetaContextMainOptions;
+@@ -151,6 +159,29 @@
        return FALSE;
      }
  
@@ -10763,7 +11384,7 @@ index 30c4109..4ee9cac 100644
    return TRUE;
  }
  
-@@ -283,6 +314,19 @@ meta_context_main_configure (MetaContext   *context,
+@@ -283,6 +314,19 @@
    if (!context_class->configure (context, argc, argv, error))
      return FALSE;
  
@@ -10783,7 +11404,7 @@ index 30c4109..4ee9cac 100644
    if (!check_configuration (context_main, error))
      return FALSE;
  
-@@ -427,6 +471,13 @@ meta_context_main_setup (MetaContext  *context,
+@@ -427,6 +471,13 @@
      return FALSE;
  #endif
  
@@ -10797,7 +11418,7 @@ index 30c4109..4ee9cac 100644
    return TRUE;
  }
  
-@@ -475,6 +526,31 @@ create_headless_backend (MetaContext  *context,
+@@ -475,6 +526,31 @@
                           NULL);
  }
  
@@ -10829,7 +11450,7 @@ index 30c4109..4ee9cac 100644
  static MetaBackend *
  create_native_backend (MetaContext  *context,
                         GError      **error)
-@@ -511,6 +587,10 @@ meta_context_main_create_backend (MetaContext  *context,
+@@ -511,6 +587,10 @@
        else
  #endif
  #ifdef HAVE_NATIVE_BACKEND
@@ -10840,7 +11461,7 @@ index 30c4109..4ee9cac 100644
        if (context_main->options.headless)
          return create_headless_backend (context, error);
        else
-@@ -669,6 +749,19 @@ meta_context_main_add_option_entries (MetaContextMain *context_main)
+@@ -669,6 +749,19 @@
        &context_main->options.headless,
        N_("Run as a headless display server")
      },
@@ -10860,7 +11481,7 @@ index 30c4109..4ee9cac 100644
      {
        "virtual-monitor", 0, 0, G_OPTION_ARG_CALLBACK,
        add_virtual_monitor_cb,
-@@ -726,6 +819,7 @@ meta_context_main_finalize (GObject *object)
+@@ -726,6 +819,7 @@
  #ifdef HAVE_NATIVE_BACKEND
    MetaContextMain *context_main = META_CONTEXT_MAIN (object);
  
@@ -10869,10 +11490,9 @@ index 30c4109..4ee9cac 100644
    context_main->persistent_virtual_monitors = NULL;
  #endif
 diff --git a/src/meson.build b/src/meson.build
-index 05df3bf..81f59dd 100644
 --- a/src/meson.build
 +++ b/src/meson.build
-@@ -84,9 +84,14 @@ if have_libwacom
+@@ -84,9 +84,14 @@
    ]
  endif
  
@@ -10888,7 +11508,7 @@ index 05df3bf..81f59dd 100644
      libeis_dep,
    ]
  endif
-@@ -905,6 +910,10 @@ if have_native_backend
+@@ -905,6 +910,10 @@
    ]
  endif
  
@@ -10900,10 +11520,9 @@ index 05df3bf..81f59dd 100644
  
  if mutter_private_enum_sources.length() > 0
 diff --git a/src/wayland/meta-wayland-keyboard.c b/src/wayland/meta-wayland-keyboard.c
-index 3c741a0..78b3022 100644
 --- a/src/wayland/meta-wayland-keyboard.c
 +++ b/src/wayland/meta-wayland-keyboard.c
-@@ -931,6 +931,10 @@ meta_wayland_keyboard_finalize (GObject *object)
+@@ -931,6 +931,10 @@
    G_OBJECT_CLASS (meta_wayland_keyboard_parent_class)->finalize (object);
  }
  
@@ -10915,7 +11534,6 @@ index 3c741a0..78b3022 100644
  meta_wayland_keyboard_class_init (MetaWaylandKeyboardClass *klass)
  {
 diff --git a/src/wayland/meta-wayland-text-input.c b/src/wayland/meta-wayland-text-input.c
-index 04ee51d..503140c 100644
 --- a/src/wayland/meta-wayland-text-input.c
 +++ b/src/wayland/meta-wayland-text-input.c
 @@ -23,6 +23,7 @@
@@ -10926,7 +11544,7 @@ index 04ee51d..503140c 100644
  #include "compositor/meta-surface-actor-wayland.h"
  #include "wayland/meta-wayland-private.h"
  #include "wayland/meta-wayland-seat.h"
-@@ -777,6 +778,22 @@ meta_wayland_text_input_destroy (MetaWaylandTextInput *text_input)
+@@ -777,6 +778,22 @@
    g_free (text_input);
  }
  
@@ -10950,10 +11568,9 @@ index 04ee51d..503140c 100644
  meta_wayland_text_input_create_new_resource (MetaWaylandTextInput *text_input,
                                               struct wl_client     *client,
 diff --git a/src/wayland/meta-wayland-text-input.h b/src/wayland/meta-wayland-text-input.h
-index 458614c..c28d0a0 100644
 --- a/src/wayland/meta-wayland-text-input.h
 +++ b/src/wayland/meta-wayland-text-input.h
-@@ -43,3 +43,6 @@ gboolean meta_wayland_text_input_update (MetaWaylandTextInput *text_input,
+@@ -43,3 +43,6 @@
  
  gboolean meta_wayland_text_input_handle_event (MetaWaylandTextInput *text_input,
                                                 const ClutterEvent   *event);

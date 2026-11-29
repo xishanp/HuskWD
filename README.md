@@ -12,7 +12,7 @@
   <img alt="GNOME 46 / mutter 46.2" src="https://img.shields.io/badge/mutter-46.2-4A86CF?style=flat-square&logo=gnome&logoColor=white">
   <img alt="Turnip + PanVK / Zink" src="https://img.shields.io/badge/GPU-Turnip%20%2B%20PanVK%20%2F%20Zink-7C3AED?style=flat-square">
   <img alt="Android ARM64" src="https://img.shields.io/badge/Platform-Android%20ARM64-3DDC84?style=flat-square&logo=android&logoColor=white">
-  <img alt="Version 0.1.5-qcom" src="https://img.shields.io/badge/version-0.1.5--qcom-0F766E?style=flat-square">
+  <img alt="Version 0.1.6-qcom" src="https://img.shields.io/badge/version-0.1.6--qcom-0F766E?style=flat-square">
   <img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-B91C1C?style=flat-square">
 </p>
 
@@ -49,7 +49,7 @@
 
 | 产物 | SoC / 驱动链 | 状态 |
 |---|---|---|
-| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | **当前唯一在发**（`0.1.5-qcom`） |
+| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | **当前唯一在发**（`0.1.6-qcom`） |
 | `HuskWD-<ver>-mtk` | 天玑：Mali + PanVK + kbase | 尚未开始 |
 
 两条线共用同一套协议与 daemon，只差 GPU profile 与驱动侧补丁。
