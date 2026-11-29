@@ -366,7 +366,11 @@ int trigger_refresh(display_ctx *ctx)
      * buffer never fills; a momentary miss self-heals via the consumer's 5s
      * poll->fallback rather than freezing the compositor. data_fd's reverse direction
      * is intentionally left unused (reserved for future extension). */
-    char b = 0;
+    /* HUSK-WD: the payload byte is the slot the producer just rendered into.
+     * The consumer must know WHICH slot this frame-done belongs to, otherwise a
+     * late message from the previous selection makes it present a slot that was
+     * never rendered (stale dock/panel block). */
+    char b = (char) get_selected_idx_raw (ctx);
     struct iovec iov = { .iov_base = &b, .iov_len = 1 };
     union {
         char buf[CMSG_SPACE(sizeof(int))];

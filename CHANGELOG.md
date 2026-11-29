@@ -1,5 +1,17 @@
 # 变更记录
 
+## 0.1.4 · 2026-11-29（横屏左边缘脏块根治方向锁定）
+
+- **W21**：横屏 2362×1080 下"最左 65px 全高脏块 + dock 被盖住"定位为 **Adreno 825 的 GMEM 路径**。
+  `TU_DEBUG=sysmem`（绕开 GMEM）后症状完全消失，撤掉即复现；`noubwc` 无效。
+- 依据：825 的 gmem/sysmem 参数在上游与 `whitebelyash/mesa-tu8` 中均未实机验证
+  （补丁库原注释："no a825 device to test"）；lfdevs 兼容表把 825 标为实验性。
+  我们的 Turnip 与其 noble 包 **md5 相同**，故"缺补丁/版本旧"排除。
+- 处置：`etc/husk/gpu-env.extra` 加 `!TU_DEBUG=sysmem`；**发布门禁：仅 Adreno 825 生效，
+  禁止全局下发**（其它 Adreno 会失去 GMEM 加速）。
+- evidence 376；同时写入本轮 3 条被推翻的错误结论（抓帧不能排除 GPU / dconf 需正确 HOME /
+  软件渲染 A/B 必须走 gpu-env.extra），防止复发。
+
 ## 0.1.3 · 2026-11-28（设置项 1:1）
 
 - 设置键名与默认值逐条对齐上游 `Prefs.java`（`WdSettings`），尺寸/视口规则照搬

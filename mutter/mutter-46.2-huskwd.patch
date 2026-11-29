@@ -6831,6 +6831,7 @@ index 0000000..354cc5c
 +  anland_tablet tablet_assembler;
 +  gboolean pressed_keys[KEY_CNT];
 +  gboolean pressed_buttons[KEY_CNT];
++  gboolean touch_emulated_button_pressed;
 +  GHashTable *touch_slots;
 +  gboolean active_touch_slots[CLUTTER_VIRTUAL_INPUT_DEVICE_MAX_TOUCH_SLOTS];
 +  GArray *touch_batch;
@@ -6971,6 +6972,7 @@ index 0000000..354cc5c
 +
 +static void flush_tablet_frames (MetaAnlandInput *input);
 +static void reset_text (MetaAnlandInput *input);
++static void emulate_pointer_release (MetaAnlandInput *input);
 +static void forward_or_queue_key (MetaAnlandInput             *input,
 +                                  const anland_device_input_t *event);
 +
@@ -7361,6 +7363,8 @@ index 0000000..354cc5c
 +      META_VIRTUAL_INPUT_DEVICE_NATIVE (input->touchscreen),
 +      g_get_monotonic_time (), events, n_events);
 +
++  emulate_pointer_release (input);
++
 +  if (input->touch_slots)
 +    g_hash_table_remove_all (input->touch_slots);
 +  memset (input->active_touch_slots, 0, sizeof (input->active_touch_slots));
@@ -7539,6 +7543,44 @@ index 0000000..354cc5c
 +    pressed ? CLUTTER_KEY_STATE_PRESSED : CLUTTER_KEY_STATE_RELEASED);
 +}
 +
++/* libinput 对真触摸屏做的「触摸 → core pointer」仿真（我们是虚拟设备，没有这条路径）。
++ * GNOME 的窗口移动 / 边缘拉伸全走 core pointer 的 grab-op；只发 TOUCH 不驱动指针时，
++ * GNOME 用 pointer 位置当结束点，拉伸会把窗口压成 0 尺寸、客户端直接退出（已复现）。
++ * 触摸事件本身照发，客户端拿到的仍是真触摸；光标由 mutter 的 touch-mode 隐藏。 */
++static void
++emulate_pointer_from_touch (MetaAnlandInput *input,
++                            float            x,
++                            float            y,
++                            gboolean         begin)
++{
++  if (!input->pointer)
++    return;
++
++  meta_virtual_input_device_native_notify_absolute_relative_motion (
++    META_VIRTUAL_INPUT_DEVICE_NATIVE (input->pointer),
++    g_get_monotonic_time (), x, y, 0.0f, 0.0f);
++
++  if (begin && !input->touch_emulated_button_pressed)
++    {
++      input->touch_emulated_button_pressed = TRUE;
++      clutter_virtual_input_device_notify_button (
++        input->pointer, g_get_monotonic_time (), CLUTTER_BUTTON_PRIMARY,
++        CLUTTER_BUTTON_STATE_PRESSED);
++    }
++}
++
++static void
++emulate_pointer_release (MetaAnlandInput *input)
++{
++  if (!input->pointer || !input->touch_emulated_button_pressed)
++    return;
++
++  input->touch_emulated_button_pressed = FALSE;
++  clutter_virtual_input_device_notify_button (
++    input->pointer, g_get_monotonic_time (), CLUTTER_BUTTON_PRIMARY,
++    CLUTTER_BUTTON_STATE_RELEASED);
++}
++
 +static void
 +handle_touch (MetaAnlandInput         *input,
 +              const anland_device_input_t *event,
@@ -7585,6 +7627,9 @@ index 0000000..354cc5c
 +        .x = x,
 +        .y = y,
 +      };
++      /* slot 0 的手指驱动指针，多指只做触摸，避免指针乱跳 */
++      if (slot == 0)
++        emulate_pointer_from_touch (input, x, y, TRUE);
 +      break;
 +    case ANLAND_DEVICE_ACTION_MOVE:
 +      if (!value)
@@ -7595,6 +7640,8 @@ index 0000000..354cc5c
 +        .x = x,
 +        .y = y,
 +      };
++      if (touch_event.slot == 0)
++        emulate_pointer_from_touch (input, x, y, FALSE);
 +      break;
 +    case ANLAND_DEVICE_ACTION_UP:
 +      if (!value)
@@ -7603,6 +7650,8 @@ index 0000000..354cc5c
 +        .type = META_VIRTUAL_TOUCH_EVENT_UP,
 +        .slot = GPOINTER_TO_UINT (value) - 1,
 +      };
++      if (touch_event.slot == 0)
++        emulate_pointer_release (input);
 +      break;
 +    default:
 +      return;

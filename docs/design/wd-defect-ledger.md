@@ -22,13 +22,137 @@
 | W12 | 双指滚动时**指针乱闪**：①抬起一根手指后剩下那根被当单指拖动；②指针位置状态存在手势对象里，本次手势没走绝对定位就"未知"，被重新拽到屏幕中心 | 现场手测复现（用户报告），代码核对出两处状态归属错误 | **FIXED** ①第二指落下后到全部抬起前冻结指针（上游 `mSuppressCursorMovement`）；②指针位置改为跨手势保持 | 待手测确认 |
 | W13 | 双指左右滑没反应：只发了 `AXIS_VERTICAL`，横向轴（axis=1）从未发过 | 代码核对 | **FIXED** 横竖轴都发，方向按"内容跟手"取负 | 待手测确认 |
 | W14 | 滚动速度比 X11 快约 6 倍：自拟 0.5 单位/px，上游是 `value / 120` 一格 | 上游 `cmdentrypoint.c` `case 4: // BUTTON_SCROLL` → `valuator = value / 120` | **FIXED** 按上游标定 120px ≈ 一格 = 10 单位 | 待手测确认 |
-
 | W15 | 呈现线程裸读 `surface_control`，detach/attach 另一条线程释放它 → use-after-free；`nativeStop` 持锁 join 呈现线程 → 死锁 | 改设置/转屏后应用与 guest 一起没（139） | **FIXED** 呈现循环持锁访问图层；`nativeStop` 只持锁置标志，再在锁外 teardown | 转屏与改设置不再崩 |
 | W16 | 从未设置 `setGeometry`，缓冲按自身尺寸摆放，竖屏只出上半屏；`surfaceChanged` 同 Surface 直接被跳过 | 竖屏下半黑、随后退出 | **FIXED** 视口=View 尺寸、源=客人尺寸（等价 X11 viewport 铺满）；同 Surface 尺寸变化也重算目标矩形 | 竖屏铺满 |
+| W17 | 横屏进桌面后**指针只能到屏幕中间**（右侧一半点不到）：`status()` 报的桌面尺寸是启动瞬间的 `currentWindowMetrics`（自然方向 1080×2362），而实际 Surface 是 2362×1080 → 触摸板 `desktopW=1080`、`scale=1080/2362=0.457`，指针被 clamp 在 1080 | logcat `geom view=2362x1080 status=1080x2362 desktop=1080x2362`（09:09）；修复后同一条变 `status=2362x1080 desktop=2362x1080`（09:12），用户手测右侧可达 | **FIXED** 应用侧 `WdRuntime.attachSurface()/resize()` 以真实视图尺寸为准覆盖 `width/height` | 指针可到最右；logcat geom 行 view==desktop |
+| W18 | 用 `gdbus EnableExtension ubuntu-dock@ubuntu.com` 启 dock 返回 `(true,)`，但扩展实际**没启用**（`state=6 / enabled=false`），dock 因此一直不出现 —— 多轮"已恢复"实际都是假象 | `GetExtensionInfo` 09:29 前后均为 `state: 6.0, enabled: false`；改用 `gnome-extensions enable` 后 `gnome-extensions info` → `Enabled: Yes` | **FIXED** 启用/禁用扩展一律走 `gnome-extensions enable/disable`，不要用 gdbus 返回值当结果 | `gnome-extensions info` 显示 Enabled: Yes 且 dock 可见 |
+| W19 | **横屏最左侧 64px 竖带异常**（半透明色斑，盖住 dock；竖屏没有，右侧没有）。颜色会随"当时背后是什么"变化（壁纸绿时是暗绿 `14,64,14`、白窗在底下时是白块 `235,235,235`、dock 默认时是 `34,34,34` 实心整列） | evidence 375：13:18 UTC 前各次 dump/截图与像素统计；`displayconfig` 只有一个 2362×1080@60 scale 1.0 显示器；4 槽帧逐像素相同（仅顶栏分钟数字 42 px 差） | **OPEN**（根因未知；已否证清单见本节末「REJECTED」） | 待定：需横屏同一刻取 `view / dump layout+fb / stride`，并把 dump 的 `read_pixels` 按 stride 校正（现读数可能不认 pitch） |
 
 ## 附录：责任面
-
 - 协议/语义（W1 契约、W2、W10、W11）：`src/protocol/`。
 - 环与上屏策略（W3–W6）：宿主侧消费端（本仓库 `host/wd/` 参考实现 + 应用侧 C 重写）。
 - 会话与打包（W7–W9）：运行时/应用侧，登记在此以免丢失因果。
 - 输入实现（W12–W14）：应用侧手势状态机，语义来自 X11 上游，见 `wd-input-map.md`。
+- 呈现保活/视口/指针/扩展启用（W15–W18）：应用侧 `WdRuntime` 与初始化固化；横屏左边缘竖带（W19）：**未定位**，取证见 evidence 375。
+
+## REJECTED（已否证的假设，不要重试）
+
+| 假设 | 否证方式 | 结论 |
+|---|---|---|
+| 4 个 dmabuf 槽内容不同 / 某槽陈旧 | 连导 4 个槽整帧：slot1 vs slot2 仅 42 px 差（顶栏分钟数字），slot2 vs slot3 **0 px** | 否证 |
+| mutter 对离屏 framebuffer 一律裁剪重绘（`should_use_clipped_redraw` 的 `COGL_IS_OFFSCREEN` 捷径）导致漏画 | 把该捷径收窄为「只有 shadowfb 才允许」，编进 `libmutter-14`（sha `2d2b3cb0…`）并实测在跑，**斑块不变** | 否证（该改动已回滚，重编回原库 `986a47d4…`） |
+| 视图走 shadow framebuffer 导致 blit 局部 | `meta-renderer-native.c` 里 virtual CRTC 分支 `use_shadowfb = FALSE`；`clutter_stage_view_has_shadowfb()` 为 FALSE | 否证 |
+| `CLUTTER_PAINT=disable-clipped-redraws` 能规避 | 写进 `etc/husk/gpu-env.extra` 并重启会话，斑块不变 | 否证（该行已删） |
+| dock 自身背景 / 面板模式 / 阴影 / 模糊 | 扩展源码无 `BlurEffect`、无 `box-shadow`；`extend-height` 面板模式开关、`transparency-mode`、`background-opacity`、`custom-background-color`、`autohide`、`intellihide`、禁用 `ubuntu-dock` / `ding` 扩展全试过均不改变；禁用 dock 后竖带消失但**竖屏无问题**这一事实与该解释矛盾 | 否证（作为根因） |
+| 换壁纸 / 主色可改变斑块归属 | 改 `picture-uri`(绿) 与 `primary-color`(红) 后斑块不消失，且 `doro-wallpaper-guard` 会秒改回 | 否证 |
+| 改桌面分辨率（如 1280×720，宽×4 可被 16 整除） | 用户实测无效 | 否证 |
+| 显示器几何/多显示器错位 | `org.gnome.Mutter.DisplayConfig.GetCurrentState`：1 个显示器，2362×1080@60，scale 1.0，logical `(0,0)` | 否证 |
+
+## 已确认的环境事实（横屏，2026-11-29）
+
+- 面板 2362×1080，`mDisplayRotation=ROTATION_90`，408dpi；宿主 buffer `2362x1080`，**stride=2368 px（9472 B）**，4 槽
+- guest 横屏会话 dump：`layout=0,0 2362x1080 scale=1.000 fb=2362x1080`（08:43 与 09:18 两次一致）
+- guest 竖屏会话 dump：`layout=0,0 1080x2362 scale=1.000 fb=1080x2362`（09:37）
+- 竖屏无斑块、横屏仅最左有斑块（**用户现场确认**）
+
+## 本轮改动清单（2026-11-29，A=有效 / B=无效）
+
+> 目的只有一个：**别再重复改**。下面出现过的条目，下轮直接跳过，除非有新证据。
+
+### A 有效（已验证）
+
+| # | 改动 | 证据 |
+|---|---|---|
+| A1 | 应用侧 `WdRuntime.kt` 的 `attachSurface()` / `resize()` 用**真实视图尺寸**覆盖 `this.width/height` | logcat `geom view=2362x1080 status=2362x1080 desktop=2362x1080`；修复前 `status=1080x2362 desktop=1080x2362` → 指针被 clamp 在 1080、只能滑到屏幕中间。用户手测：右侧可达 |
+| A2 | 扩展启用/禁用一律走 `gnome-extensions enable/disable` | `gdbus EnableExtension` 返回 `(true,)` 但 `GetExtensionInfo` 仍 `state=6 / enabled=false`（多轮"已恢复"是假象）；改后 `gnome-extensions info` → `Enabled: Yes` |
+| A3 | gsettings 全部回原值：壁纸 `warty-final-ubuntu.png`、`primary-color #2c001e`、dock `LEFT / autohide=false / intellihide=true / custom-background-color=false / opacity=0.8 / transparency=DEFAULT` | `gsettings get` 逐项核对 |
+| A4 | mutter 后端 **touch→pointer 仿真**：slot 0 驱动 core pointer 并按住 `BTN_LEFT`，TOUCH 事件照发（libinput 对真触摸屏做的同一件事） | 写进 `mutter/mutter-46.2-huskwd.patch`（`touch_emulated_button_pressed` / `emulate_pointer_release` / `emulate_pointer_from_touch`），随 `libmutter-14` 一起编。**运行验收 NOT VERIFIED**（本轮未单独验收触摸拖动/边缘拉伸） |
+
+### B 无效（试过、已回滚，勿重试）
+
+| # | 改动 | 结果 |
+|---|---|---|
+| B1 | `meta-stage-impl.c` `should_use_clipped_redraw()`：把 `COGL_IS_OFFSCREEN ⇒ 允许裁剪重绘` 收窄为只在 `has_shadowfb` 时允许 | 编进 `libmutter-14`（sha `2d2b3cb0…`）实测在跑，**斑块不变**。源码已回滚，重编出原库 `986a47d4…`（**未安装**） |
+| B2 | `CLUTTER_PAINT=disable-clipped-redraws`（写 `etc/husk/gpu-env.extra`） | 无变化，行已删 |
+| B3 | dock 层：`custom-background-color` 红/绿、`transparency-mode=FIXED`、`background-opacity=1.0`、`autohide`/`intellihide` 切换、禁用 `ubuntu-dock` / `ding` | 均不改变斑块 |
+| B4 | 换壁纸 / `primary-color`（绿、红） | 无效，且被 `doro-wallpaper-guard` 秒改回，测不出稳定判据 |
+| B5 | 改桌面分辨率（1280×720 等） | 用户实测无效 |
+
+### C 已排除的假设（别再拿回来）
+
+- 4 个 dmabuf 槽内容不同 / 某槽陈旧 → 4 帧逐像素相同（仅顶栏分钟数字差 42 px）
+- dock 自身背景 / 面板模式 / 阴影 / 模糊 → d2d 无 `BlurEffect`、无 `box-shadow`
+- 显示器几何错 / 多显示器 → `DisplayConfig`：1 个显示器，`2362x1080@60`，scale `1.0`，logical `(0,0)`
+- 右侧也有问题 → 用户已更正：**只有最左**
+
+### D 唯一还没被否掉、也没被证实的方向
+
+左边缘 64px 竖带只在横屏出现、竖屏没有、右侧没有，目前**没有可用解释**。往下只剩一步取证：**横屏同一刻**同时取 `view 尺寸 / dump layout+fb / stride`，并**按 stride 校正 dump 的 `read_pixels`**（现读数可能不认 pitch —— 测量手段本身可疑，见 evidence 375 §7）。取证前不再给根因解释。
+
+## W20 用户明确纠正（2026-11-29 11:0x，USER_STATED，不得再反驳）
+
+用户原话（重复强调多次）：
+
+- **dock 图标是完整的**，不是黑块、不是没画、不是画错、不是被压扁。
+- **dock 栏本身也是完整的**。
+- 真实症状是：**前面有一层东西把它们全挡住了**；该层半透明、会跟着壁纸变色、"大概一格一格"。
+- 结论（用户判断）：**渲染没问题，问题在"前面那层遮挡 / 合成顺序"**。
+
+本条覆盖此前所有"图标空白/图标变黑块/图标被压扁"的描述 —— 那些是观察错误，作废，不再作为推理依据。
+
+## W21 横屏左边缘脏块：根因=Adreno 825 的 GMEM 路径，`TU_DEBUG=sysmem` 消除（2026-11-29）
+
+**结论（FACT，真机可复现）**：guest 环境加 `TU_DEBUG=sysmem`（强制全部走 system memory，
+绕开 GMEM 平铺/片上缓存）后，横屏 2362×1080 下"最左一列脏块 + dock 图标被盖住"**完全消失**，
+桌面、顶栏、壁纸、窗口全部正常。撤掉即复现。
+
+### 事实链
+
+1. 用户口径（USER_STATED，已按其要求记为 W20）：dock 图标与 dock 栏本身是完整的，
+   症状是"前面有一层东西把它们盖住"，该层跟着壁纸变色、按单元格一格一格。
+2. 实际像素（FACT，抓帧量化）：该层 = **65px 宽 × 整屏高（1080）的半透明柱**，
+   右边界 1px 硬竖线，顶端 y≈62 硬横线；壁纸斜线穿过它连续（只是被压暗）；
+   再往下是等间距的**圆角黑块单元格**（= 用户说的"一格一格"）。
+3. 只在该 GPU + 该模式下出现：竖屏（1080×4=4320B，整除）正常，横屏（2362×4=9448→9472B，
+   stride 2368）出错。
+4. `TU_DEBUG=noubwc`（关 UBWC 压缩）→ **无变化**（已核实变量确实进了 shell 进程 environ）。
+5. `TU_DEBUG=sysmem`（关 GMEM 平铺）→ **症状消失**。
+
+### 825 的参数是"猜的"（上游与 A8XX 补丁库对比）
+
+```
+upstream mesa main :  GPUId(chip_id=0xffff44030000)  gmem_size = 2432*1024
+whitebelyash/mesa-tu8: GPUId(chip_id=0x44030000)     gmem_size = 2*1024*1024  disable_gmem=False
+  原文注释： "This is probably not an optimal config for gmem/sysmem, but it was working before
+             and I don't have any a825 device to test (neither I have any trace info)"
+```
+即：**825 的 GMEM 尺寸/切片/CCU 配置全行业都没有实机验证过**，与"只有 GPU 加速才出现 / 只有某个尺寸出现 /
+某些区域算错"完全吻合。
+
+### 当前处置
+
+- `etc/husk/gpu-env.extra` 追加 `!TU_DEBUG=sysmem`（运行时生效，无需重编驱动）。
+- **发布门禁（必做）**：`sysmem` 会让**所有** Adreno 掉性能（绕开 GMEM），因此**不得全局下发**。
+  必须按芯片分流：仅 Adreno 825 生效（判定源：`/sys/class/kgsl/kgsl-3d0/gpu_model`
+  或 Vulkan 设备名含 `825`），其它设备不加。天玑/Mali 走 PanVK，不认 `TU_DEBUG`，不受影响但也无收益。
+- 根治（长期）：按 `mesa-tu8` 的思路给 a825 补 `disable_gmem=True` 或修正 gmem/sysmem 参数后重编 Turnip，
+  让默认路径就正确，届时可撤掉该环境变量。
+
+### REJECTED（试过、无效，别再试）
+
+| # | 改动 | 结果 |
+|---|------|------|
+| W21-R1 | `TU_DEBUG=noubwc` / `FD_MESA_DEBUG=noubwc` | 无变化（environ 已核实生效） |
+| W21-R2 | dock 设置：`transparency-mode=FIXED`、`custom-background-color`、`background-opacity=1.0`、`dock-position=BOTTOM` | 脏块不消失（位置切换也未生效，需 disable/enable 扩展） |
+| W21-R3 | 改桌面分辨率（早前） | 无效 |
+
+### 本轮被纠正的错误结论（写下来防复发）
+
+1. **"guest 抓帧 == 手机截图 ⇒ 排除 GPU" 是错的**：抓帧本身经 GL 读回，驱动画错时读回同样错。
+   该现象只能排除"上屏拷贝/stride 错"，不能排除驱动。
+2. **"dconf 写不进去" 是错的**：早前用了错误的 `HOME`（`/home/husk` 在 app 命名空间不存在）。
+   用 `HOME=$P/home/husk` 后写入正常；但**运行中的 shell 不会热加载**，
+   要让改动立刻可见必须 `gnome-extensions disable/enable ubuntu-dock@ubuntu.com`。
+3. **"软件渲染帧 98% 一致" 作废**：`HuskRuntime.writeGpuEnv()` 每次启动按代码**重写**
+   `etc/husk/gpu-env`，手改会被覆盖，那次会话实际仍是 zink。
+   正确的 A/B 通道是 `etc/husk/gpu-env.extra`（追加、不被覆盖）。
