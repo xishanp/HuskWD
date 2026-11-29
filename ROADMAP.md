@@ -15,7 +15,7 @@
 
 | 产物 | SoC / 驱动链 | 状态 |
 |---|---|---|
-| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | **当前唯一在发**（`0.1.6-qcom`） |
+| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | **当前唯一在发**（`0.1.7-qcom`） |
 | `HuskWD-<ver>-mtk` | 天玑：Mali + PanVK + kbase | 尚未开始 |
 
 ## 3 · 下一步（按依赖顺序）

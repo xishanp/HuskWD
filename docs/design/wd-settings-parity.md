@@ -46,9 +46,9 @@ WD 侧落点：应用 `com.doro.terminal.shell.wd.WdSettings`（键常量）/ `W
 
 | 键 | 上游默认 | WD 实现 |
 |---|---|---|
-| `preferScancodes` / `hardwareKbdScancodesWorkaround` / `dexMetaKeyCapture` / `pauseKeyInterceptingWithEsc` / `enforceCharBasedInput` | false/true/false/false/false | ⬜ 键盘设备未接（协议 `INPUT_TYPE_KEY` / `TEXT_INPUT` 已就绪） |
-| `clipboardEnable` | `true` | 🟡 协议 `INPUT_TYPE_CLIPBOARD` 就绪，应用未接 |
-| `swipeUpAction` / `swipeDownAction` | `no action` | ⬜ 三指手势映射未接（应用侧实现，不涉及协议） |
+| `preferScancodes` / `hardwareKbdScancodesWorkaround` / `dexMetaKeyCapture` / `pauseKeyInterceptingWithEsc` / `enforceCharBasedInput` | false/true/false/false/false | 🟡 键盘设备已接（见 `wd-input-map.md`）；这些开关未逐项接线 |
+| `clipboardEnable` | `true` | ✅ 已接（W26，双向真机验收） |
+| `swipeUpAction` / `swipeDownAction` | `no action` | ✅ 3 指上滑出「显示应用」（W23，真机验收）；2 指上滑同效；下拉动作未接 |
 
 ## 记号
 

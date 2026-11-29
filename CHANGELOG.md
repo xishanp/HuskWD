@@ -1,6 +1,27 @@
 # 变更记录
 
+## 0.1.7-qcom · 2026-11-29（Xwayland 接入 + 软键盘文本通道）
+
+- **W27 Xwayland 起不来**。根因不在 WD、不在 mutter：aarch64 上 `accept(2)` 存在，但 Android 对本应用的
+  seccomp 直接返回 `ENOSYS`，Xwayland 的 xtrans 只调 `accept`，第一个客户端就死，Shell 跟着退出。
+  修法在 Husk 侧 `runtime/crates/path-shim/src/lib.rs`：`accept` 落到 `accept4`（nr 242），
+  与 PRoot 的做法一致。Husk 提交 `2aac7f3`。
+  产物 `libld.so` 1,263,104 B，sha256 `0c55ff383bc4e3d1891b997ca2a134aca47e25d87598a66f1bf5d773766c744d`。
+  真机验收：`X0`/`X1` socket 建出、`X Wayland crashed` 计数 0、xterm 窗口正常出现在 WD 桌面并能交互。
+- **W28 安卓软键盘文字进不了桌面**。补 `INPUT_TYPE_TEXT_INPUT` 的应用侧接线：
+  `WdIme.kt` 挂 1×1 透明 `EditText`，`BaseInputConnection.commitText/setComposingText`
+  增量转 UTF-8 → `WdBridge.textInput` → `nativeTextInput` → `INPUT_TYPE_TEXT_INPUT`；
+  退格/回车转 evdev 14/28。不抢焦点、不弹键盘，唤醒逻辑一行不加。
+- 文档口径订正：`wd-interface-parity.md` 的 `INPUT_TYPE_KEY` / `INPUT_TYPE_CLIPBOARD` / `INPUT_TYPE_TEXT_INPUT`、
+  `wd-settings-parity.md` 的 `clipboardEnable` 与三指手势，原先标未接，与代码和真机验收冲突，已改。
+- 证据：`docs/design/evidence/377-wd-xwayland-accept4-ime-20261129.md`。
+
 ## 0.1.6-qcom · 2026-11-29（剪贴板打通）
+
+> 验收补充（2026-11-29 真机验收）：剪贴板**双向实测通过**（桌面→安卓、安卓→桌面）；
+> 三指/双指上滑出「显示应用」通过；键盘可用；触摸板长按右键 + 震动通过；
+> 长稳与 60 fps 经日常连续使用确认。
+> 下面 0.1.0 条目里「仍未接：键盘/IME、剪贴板」是当时的历史状态，已在 0.1.6 关闭。
 
 - **W26 剪贴板双向桥**。之前两个方向都不通，根因在两侧：
   - 客人侧：`meta-backend-anland.c` 里剪贴板是桩，注释写着「第一阶段未接；先丢弃」，

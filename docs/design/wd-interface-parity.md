@@ -14,13 +14,13 @@ X11 对照：Termux:X11 Lorie `lorie/src/main/java/com/termux/x11/input/*`（`In
 | `refresh_done` | 返回 fence | 归还一帧 | ✅ 已接（W4） |
 | `INPUT_TYPE_TOUCH` | `action/x/y/pointer_id` | `InputStub.sendTouchEvent` | ✅ 已接 |
 | `INPUT_TYPE_TOUCH_FRAME` | — | 触摸批提交 | ✅ 已提供 |
-| `INPUT_TYPE_KEY` | `action/keycode`（evdev） | `InputStub.sendKeyEvent` | 🟡 宿主已提供，guest 键盘设备未接 |
+| `INPUT_TYPE_KEY` | `action/keycode`（evdev） | `InputStub.sendKeyEvent` | ✅ 已接（`wd-input-map.md`，真机验收） |
 | `INPUT_TYPE_POINTER_MOTION` | `x/y/dx/dy`（绝对+相对） | `sendMouseEvent(..., relative)` | ✅ 已接（W10） |
 | `INPUT_TYPE_POINTER_BUTTON` | `button/pressed`（BTN_LEFT 0x110…） | `sendMouseEvent(button, down)` | ✅ 已接 |
 | `INPUT_TYPE_POINTER_AXIS` | `axis/value/discrete` | `sendMouseWheelEvent` | ✅ 已接（W11/W14） |
 | `INPUT_TYPE_DISPLAY_REFRESH` | `refresh_mhz` | `LorieView.setFrameRate` | 🟡 宿主已提供，运行时未动态上报 |
-| `INPUT_TYPE_CLIPBOARD` | `size` + 载荷 | 剪贴板同步 | 🟡 宿主已提供，应用未接 |
-| `INPUT_TYPE_TEXT_INPUT` | `size` + UTF-8 | IME 文本提交 | 🟡 宿主已提供，IME 未接 |
+| `INPUT_TYPE_CLIPBOARD` | `size` + 载荷 | 剪贴板同步 | ✅ 已接（W26，双向真机验收） |
+| `INPUT_TYPE_TEXT_INPUT` | `size` + UTF-8 | IME 文本提交 | ✅ 已接（W28，`WdIme`） |
 | `INPUT_TYPE_ACTION` | `action/value` | `EVENT_ACTION` | 🟡 宿主已提供，未使用 |
 | `INPUT_TYPE_RESOURCE` | `type/fdnum` + fd | 相机等服务 fd 回传 | 🟡 宿主已提供，服务未接 |
 | `INPUT_TYPE_TABLET_*` | tool / position / tilt / frame | `sendStylusEvent` | 🟡 宿主已提供，应用未接 |
@@ -29,7 +29,7 @@ X11 对照：Termux:X11 Lorie `lorie/src/main/java/com/termux/x11/input/*`（`In
 
 | 接口 | 语义 | 状态 |
 |---|---|---|
-| `OUTPUT_TYPE_CLIPBOARD` | 剪贴板载荷回传 | 🟡 未接 |
+| `OUTPUT_TYPE_CLIPBOARD` | 剪贴板载荷回传 | ✅ 已接（W26） |
 | `OUTPUT_TYPE_RESOURCES_REQUEST` | 请求服务 fd（相机） | 🟡 未接 |
 | `OUTPUT_TYPE_SET_CONSUMER_VAR` | 请求宿主侧瞬时行为（如刷新率） | 🟡 未接 |
 | 退避/退出回调 | producer 断开 / 需要回落 | ✅ 已提供（`set_fallback_callback` / `set_exit_fallback_callback`） |
