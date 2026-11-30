@@ -50,8 +50,8 @@
 高通端（Adreno + KGSL + Turnip / zink）已在 OPPO PLE110 真机跑通并验收：进桌面、dock、顶栏、应用窗口、
 鼠标、键盘、直接触摸。
 天玑端（Mali + PanVK + kbase）在 RMX3357 / MT6893 / Mali-G77 真机跑通并验收：进桌面、60.69 fps、
-指针与点击、`Xwayland :0` 接 X11 应用（`xterm` 上屏）。两条线共用同一套协议、同一个 mutter 后端，
-只差 GPU profile（`gpu-env`）与客人侧 Vulkan 驱动。
+指针与点击、`Xwayland :0` 接 X11 应用（`xterm` 上屏）、剪贴板双向、连续运行 ≥30 分钟无崩溃。
+两条线共用同一套协议、同一个 mutter 后端，只差 GPU profile（`gpu-env`）与客人侧 Vulkan 驱动。
 
 ## 两条链逐层拆开
 

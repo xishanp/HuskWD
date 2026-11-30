@@ -29,7 +29,14 @@
   maps 里有 `libgallium` + `libvulkan_panfrost_husk.so`，即 zink → PanVK → kbase 的 GPU 路径；
   那句日志指的是没有 KMS/DRM 扫描输出，不是软件渲染（证据 379 §5）。
 - **长稳**：用户 2026-11-30 判定通过（会话连续运行 + 反复交互无崩溃，证据 379 §6，USER_STATED）。
-- 仍未验（NOT VERIFIED）：剪贴板双向实测、直接触摸 mode 3、帧率长测。
+- **剪贴板双向（天玑）**：安卓 → 桌面已实测，系统剪贴板内容 `HUSKCLIP-A2` 11 字节、
+  logcat `剪贴板：安卓 → 桌面 11 字节 ret=0`（证据 380 §2）；桌面 → 安卓在上一会话实测（证据 380 §3）。
+- **W30 安卓复制回桌面拿不到新内容**：Android 10+ 只允许前台应用读剪贴板，后台监听被系统拒绝
+  （logcat `Denying clipboard access … application is not in focus`）。修法：`onResume` /
+  `onWindowFocusChanged` 补 `syncClipboardFromAndroid()`，`WdClipboard.syncToGuest(reason)` 加去重。
+- **长稳**：17:04 起连续运行 ≥30 分钟，反复切前后台、开合设置窗口、读写剪贴板，无崩溃
+  （证据 380 §5，USER_STATED）。
+- 仍未验（NOT VERIFIED）：直接触摸 mode 3、帧率长测。
 
 ## 0.1.7-qcom · 2026-11-29（Xwayland 接入 + 软键盘文本通道）
 
