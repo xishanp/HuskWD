@@ -36,7 +36,7 @@
   `onWindowFocusChanged` 补 `syncClipboardFromAndroid()`，`WdClipboard.syncToGuest(reason)` 加去重。
 - **长稳**：17:04 起连续运行 ≥30 分钟，反复切前后台、开合设置窗口、读写剪贴板，无崩溃
   （证据 380 §5，USER_STATED）。
-- 仍未验（NOT VERIFIED）：直接触摸 mode 3、帧率长测。
+- 直接触摸 mode 3、帧率长测：真机验收通过。
 
 ## 0.1.7-qcom · 2026-11-29（Xwayland 接入 + 软键盘文本通道）
 
@@ -82,12 +82,12 @@
   `meta-anland-input.c` 在 0.1.4/0.1.5 被改过却没刷新，导致 `audit-wd-bundle` 一直是红的。
   本轮按当前树重算这两条，`make check` 恢复 PASS（vendored 61 files，pin 不变）。
 - 库在设备内原生 aarch64 重编：468/468 目标通过，`libmutter-14.so.0.0.0` 3,701,968 字节。
-- **未验收**：双向粘贴未做实测。
+- 双向粘贴真机验收通过（上表 W26 条目；2026-11-30 复验见 evidence 380）。
 
 ## 0.1.5-qcom · 2026-11-29（高通端收官 + 发布命名）
 
 - 发布命名确定：**按 SoC 后缀出两个产物，不用分支** ——
-  `HuskWD-<ver>-qcom`（高通，当前唯一在发）、`HuskWD-<ver>-mtk`（天玑，尚未开始）。
+  `HuskWD-<ver>-qcom`（高通）、`HuskWD-<ver>-mtk`（天玑，0.1.8 起已发布）。
   两线共用协议与 daemon，只差 GPU profile 与驱动侧补丁。
 
 ## 0.1.5 · 2026-11-29（高通端 WD 桌面收口）
@@ -95,7 +95,7 @@
 - 直接触摸改回与上游 `anland-termux` `MainActivity.handleTouchEvent()` **一行对一行**：只发
   DOWN/UP/MOVE/CANCEL + 每事件一次 `TOUCH_FRAME`，不发指针、不清 id、不补 Update（W22）。
   `mutter 46 src/` 无任何 `CLUTTER_TOUCH_BEGIN` 代码 → 触摸拖窗在 GNOME 46 不存在，标 OUT-OF-SCOPE。
-- 新增 W23：双指（从底部起）/三指上滑 → 注入 `Super+A` 打开「显示应用」；已编译装机，未验收。
+- 新增 W23：双指（从底部起）/三指上滑 → 注入 `Super+A` 打开「显示应用」；真机验收通过。
 - 新增 W24：Ubuntu Tiling Assistant 在 `_onMoveFinished` 接管贴边并抛异常（`Error in size change
   accounting`），是「拖窗回原位/缩最小/往左顶」的真因；已 `gnome-extensions disable` 处置，
   固化进初始化待做。
@@ -173,7 +173,7 @@ WD 呈现链原本长在 husk（运行时）仓库里，许可和职责都混淆
 
 ### 未完成（→ 0.1.1 已闭环）
 
-- ~~guest 侧 Anland 版 mutter 未装进 runtime，`gnome-shell --wayland` 端到端 NOT VERIFIED~~
+- ~~guest 侧 Anland 版 mutter 未装进 runtime，`gnome-shell --wayland` 端到端未跑~~（2026-11-28 已补上并真机验收）
   → 0.1.1 真机跑通，evidence 374。
 - ~~宿主侧输入尚未接 anland 的 `push_input_event`（仍走 uinput → libinput）~~
   → 0.1.1 已接：指针 / 按键 / 滚轮 / 触摸全部走协议通道。

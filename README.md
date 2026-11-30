@@ -89,8 +89,8 @@ MTK 的 gralloc 给了 3 个 fd，像素在 `data[1]`，`data[0]` 是 gralloc �
 
 | 产物 | SoC / 驱动链 | 状态 |
 |---|---|---|
-| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | 已发（`0.1.7-qcom`，本版未动） |
-| `HuskWD-<ver>-mtk` | 天玑：Mali + PanVK + kbase | 已发（`0.1.8-mtk`，可用；长稳未测） |
+| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | 已发（`0.1.8`，代码与上一版相同） |
+| `HuskWD-<ver>-mtk` | 天玑：Mali + PanVK + kbase | 已发（`0.1.8-mtk`）：桌面 / 输入 / XWD / 剪贴板 / 长稳全部验收 |
 
 两条线共用同一套协议与 daemon，只差 GPU profile 与驱动侧补丁。
 

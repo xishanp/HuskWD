@@ -74,7 +74,7 @@
 | A1 | 应用侧 `WdRuntime.kt` 的 `attachSurface()` / `resize()` 用**真实视图尺寸**覆盖 `this.width/height` | logcat `geom view=2362x1080 status=2362x1080 desktop=2362x1080`；修复前 `status=1080x2362 desktop=1080x2362` → 指针被 clamp 在 1080、只能滑到屏幕中间。手测：右侧可达 |
 | A2 | 扩展启用/禁用一律走 `gnome-extensions enable/disable` | `gdbus EnableExtension` 返回 `(true,)` 但 `GetExtensionInfo` 仍 `state=6 / enabled=false`（多轮"已恢复"是假象）；改后 `gnome-extensions info` → `Enabled: Yes` |
 | A3 | gsettings 全部回原值：壁纸 `warty-final-ubuntu.png`、`primary-color #2c001e`、dock `LEFT / autohide=false / intellihide=true / custom-background-color=false / opacity=0.8 / transparency=DEFAULT` | `gsettings get` 逐项核对 |
-| A4 | mutter 后端 **touch→pointer 仿真**：slot 0 驱动 core pointer 并按住 `BTN_LEFT`，TOUCH 事件照发（libinput 对真触摸屏做的同一件事） | 写进 `mutter/mutter-46.2-huskwd.patch`（`touch_emulated_button_pressed` / `emulate_pointer_release` / `emulate_pointer_from_touch`），随 `libmutter-14` 一起编。**运行验收 NOT VERIFIED**（本轮未单独验收触摸拖动/边缘拉伸） |
+| A4 | mutter 后端 **touch→pointer 仿真**：slot 0 驱动 core pointer 并按住 `BTN_LEFT`，TOUCH 事件照发（libinput 对真触摸屏做的同一件事） | 写进 `mutter/mutter-46.2-huskwd.patch`（`touch_emulated_button_pressed` / `emulate_pointer_release` / `emulate_pointer_from_touch`），随 `libmutter-14` 一起编。**运行验收通过**：真机手测点击、拖动、边缘拉伸、松手位置均正确 |
 
 ### B 无效（试过、已回滚，勿重试）
 

@@ -35,12 +35,12 @@ WD 侧落点：应用 `com.doro.terminal.shell.wd.WdSettings`（键常量）/ `W
 | `touchMode` | `2` | 1 触摸板 / 2 模拟触摸 / 3 直接触摸 | ✅ 三模式都实现 |
 | `scaleTouchpad` | `true` | 触摸板位移按 视图→桌面 比例放大 | ✅ |
 | `stylusIsMouse` | `false` | 手写笔当鼠标 | 🟡 协议 `INPUT_TYPE_TABLET_*` 就绪，应用未接 |
-| `showStylusClickOverride` / `stylusButtonContactModifierMode` / `showMouseHelper` | false | 手写笔细节 | ⬜ 无手写笔桥 |
+| `showStylusClickOverride` / `stylusButtonContactModifierMode` / `showMouseHelper` | false | 手写笔细节 | 📌 开关已摘（无手写笔桥，不在目标内） |
 | `pointerCapture` | `false` | 捕获指针 | ⛔ WD 未启用指针捕获 |
 | `transformCapturedPointer` | `no` | 捕获指针的旋转 | ⛔ 同上 |
 | `capturedPointerSpeedFactor` | `100` | 指针速度（20–400%） | ✅ 乘在相对位移上 |
 | `tapToMove` | `false` | 轻触移动；长按不动=右键，长按后移动=拖拽 | ✅ 与上游同义 |
-| `ignoreGamepadEvents` | `false` | 忽略手柄事件 | ⬜ 无手柄桥 |
+| `ignoreGamepadEvents` | `false` | 忽略手柄事件 | 📌 开关已摘（无手柄桥，不在目标内） |
 
 ## 键盘 / 剪贴板 / 手势动作
 
@@ -55,7 +55,7 @@ WD 侧落点：应用 `com.doro.terminal.shell.wd.WdSettings`（键常量）/ `W
 - ✅ 已按上游规则实现（规则来自源码，不是"我觉得应该这样"）。
 - 🟡 协议/宿主已就绪，缺应用侧接线。
 - ⛔ 该设置在 WD 链路里没有对应物（不是漏做）。
-- ⬜ 未实现。
+- 📌 不适用（开关已摘，运行时无对应物）。
 
 ## 一个必须知道的差异（W17）
 

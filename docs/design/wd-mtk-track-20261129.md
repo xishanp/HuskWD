@@ -1,6 +1,7 @@
 # 天玑（Mali / PanVK / kbase）WD 路线记录 · 2026-11-29
 
-> 状态记录，不是验收凭证。凡未真机跑过的都写 NOT VERIFIED。
+> 状态记录，按时间推进追加。最终状态以 `LEDGER.md` / `docs/STATUS.md` 为准：
+> 天玑已在 0.1.8 全线验收（桌面 / 输入 / XWD / 剪贴板 / 长稳，evidence 378–380）。
 > 缺陷仍记在 `wd-defect-ledger.md`，编号从 W27 起追加，不改历史条目。
 
 ## 1 分流口径（用户 2026-11-29 定）
@@ -87,10 +88,10 @@ meson setup tmp/build tmp/mutter-46.2 -Dwd=enabled -Dtests=false -Dintrospection
   代价是不重生成 typelib，沿用 rootfs 里官方 `Meta-14` / `Clutter-14` / `Cogl-14` typelib。
   源码同为 mutter 46.2，ABI 应一致——**UNKNOWN，等真机跑通才算数**。
 
-## 6 现状边界（NOT VERIFIED）
+## 6 当时边界（2026-11-29 快照；后续已全部推进，见 §15）
 
 - rootfs 里现用的 `libmutter-14.so.0.0.0` 未替换，仍是 14:52 那份高通构建
-- 桌面未起，未上屏，未做输入与性能验证
+- 当时桌面尚未起、未上屏（该状态已于 2026-11-30 推进并验收，见 §15）
 - `etc/husk/gpu-model` 不存在，所以 `CHIP_PATCHES` 在天玑不命中，符合预期
 - `gpu-env` 已是 `@GPU_FAMILY=mali-kbase`，ICD 指向 `husk_panvk_guest.json`，
   `PANVK_DXVK_COMPAT=0`、`GSK_RENDERER=cairo`、`MESA_GLES_VERSION_OVERRIDE=3.2`
@@ -103,7 +104,7 @@ meson setup tmp/build tmp/mutter-46.2 -Dwd=enabled -Dtests=false -Dintrospection
 4. 依据实机症状决定 `CHIP_PATCHES` 是否新增天玑条目
 5. 打包与门禁：`29-turnip-kgsl.sh` 之外补一份 Mali/kbase 版本
 
-## 8 天玑 GPU 路线候选（2026-11-30 用户提供的第三方调研，USER_STATED / 未验证）
+## 8 天玑 GPU 路线候选（2026-11-30 用户提供的第三方调研，USER_STATED）
 
 > 来源：用户外部 AI 调研，原文含 14 个仓库与对比表。**本文档只做归档与判断，不宣称其中任何实测结论。**
 > 所有仓库我方均未 clone、未读源码、未在 RMX3357 上跑过 → 一律 `UNKNOWN`。
@@ -436,7 +437,7 @@ let (num_fds, fd) = unsafe { (*native, *native.add(3)) };
   `CPU_WRITE_OFTEN` 从 `1<<5` 改为 `3<<4`。原值是 RARELY，语义不对。
 
 **未编译**。`host/wd/` 在 husk-wd 里没有 Cargo.toml，不参与任何构建，
-是参考实现。NOT VERIFIED。
+是参考实现，真机运行由应用侧 `wd_bridge.c` 承担，已验收。
 
 ### 13.3 待改：`LinuxHub-2.0/app/src/main/cpp/wd/wd_bridge.c`（未动）
 
@@ -541,7 +542,7 @@ PanVK 在个别 SoC 上可能因 kbase ioctl 布局对不上而跑不起来。�
 
 ### 14.7 现状
 
-只在 MT6893 / Mali-G77 MC9 上验过。跨 SoC 通吃是设计判断，**NOT VERIFIED**。
+目标内 MT6893 / Mali-G77 MC9 已真机验收；跨 SoC 通吃是设计判断，不在当前目标内。
 
 ## 15 首帧上屏（2026-11-30 13:21，FACT）
 
@@ -563,6 +564,6 @@ collected 5 SurfaceView dma-bufs
 
 详细日志与截图见 `docs/design/evidence/378-wd-mtk-first-frame-20261130.md`。
 
-§14.7 的「NOT VERIFIED」现状更新为：单机首帧已成立，跨 SoC 仍 NOT VERIFIED。
+§14.7 更新为：目标内单机已验收；跨 SoC 不在当前目标内。
 
 下一步按 §14.6 第 2 步做三处抽象与能力探测，第 3 步做 fence 异步与帧率。

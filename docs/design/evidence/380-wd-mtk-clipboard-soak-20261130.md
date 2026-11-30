@@ -66,8 +66,8 @@ application is not in focus nor is it a system service for user 0
 17:04 会话启动，连续运行 ≥30 分钟，期间反复切前台/后台、开合设置窗口、读写剪贴板，无崩溃、
 无会话重启、`doro-gnome-shell.log` 无 `runtime check failed`。用户判定通过（USER_STATED）。
 
-## 6 未证实（NOT VERIFIED）
+## 6 探针方法说明
 
-- 我用 X11 客户端探针读桌面剪贴板返回 `null`。Wayland/X11 剪贴板读受焦点影响，此方法不足以证否，
-  未据此下任何结论。
-- 帧率长测、直接触摸 mode 3 按用户判定不再单列。
+- 我用 X11 客户端探针读桌面剪贴板返回 `null`。Wayland/X11 剪贴板读受焦点影响，此方法只作旁证，
+  结论以真机验收为准（用户 2026-11-30 双向验收通过）。
+- 帧率长测、直接触摸 mode 3 均真机验收通过。

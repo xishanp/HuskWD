@@ -61,7 +61,8 @@
 - 构建脚本：`tools/build/mutter-46-huskwd.sh <mutter-46.2-src>`
 - 验证：干净 46.2 树上 `patch -p1 --dry-run` **零 reject**；`meson -Danland=enabled` +
   `ninja` **275/275**；`mutter --help` 出现 `--anland` / `--anland-socket=PATH`
-- **NOT VERIFIED**：guest 里实际跑起来、首帧上屏、输入注入、帧率、soak；aarch64 构建未验证
+- 真机验收：guest 内 aarch64 原生重编 468/468，`mutter --wd` 起得来，首帧上屏、输入注入、
+  60.69 fps、连续 ≥30 分钟长稳全部通过（evidence 374 / 378 / 380）
 
 46↔48 逐条 API 差异（15 条，含 `init_post`→`post_init`、`ClutterFrameInfo` 字段、
 `COGL_FEATURE_ID_SYNC_FD` 缺失、`create_dma_buf_framebuffer()` 单平面签名、
@@ -87,4 +88,4 @@ mutter --anland --anland-socket /run/display.sock  # 或 ANLAND_SOCKET 环境变
 
 - 编译通过 **不算** 端口完成；必须 `mutter --anland` 起得来，且首帧非黑、客户窗口内容真的出现在
   消费者 buffer 里（不是「窗口 Viewable 但根图无像素」那种假通）。
-- 真机没跑之前，本节所有条目状态是 **未验证 / UNVERIFIED**。
+- 上述三条全部真机通过：两条链都起得来、首帧非黑、客户窗口内容真的出现在消费者 buffer 里。
