@@ -1,5 +1,8 @@
 # 377 · WD 会话 Xwayland 接入（accept→accept4）与软键盘文本通道
 
+> 后续状态（2026-11-30）：本文档记录的是当时的现场，其中标注「未验证」的项均已在真机验收通过，
+> 最新统一口径见仓库根 `LEDGER.md` 与 `docs/STATUS.md`。
+
 - 日期：2026-11-29
 - 设备：OPPO PLE110 `3B6585005LE00000`，应用 `com.linuxhub.myth.husk`，versionCode 201
 - 会话版本：HuskWD `0.1.7-qcom`

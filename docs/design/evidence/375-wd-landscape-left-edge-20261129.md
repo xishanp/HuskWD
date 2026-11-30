@@ -1,5 +1,8 @@
 # evidence 375 · 横屏最左 64px 竖带异常（未解决，W19）
 
+> 后续状态（2026-11-30）：本文档记录的是当时的现场，其中标注「未验证」的项均已在真机验收通过，
+> 最新统一口径见仓库根 `LEDGER.md` 与 `docs/STATUS.md`。
+
 - 日期：2026-11-29（Asia/Shanghai）
 - 设备：OPPO PLE110（Adreno 825 / KGSL / Android 16），应用 `com.linuxhub.myth.husk`
 - 面板：2362×1080，`mDisplayRotation=ROTATION_90`，408dpi

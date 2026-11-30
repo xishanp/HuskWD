@@ -1,5 +1,8 @@
 # evidence 378：天玑 WD 首帧上屏（MT6893 / Mali-G77）
 
+> 后续状态（2026-11-30）：本文档记录的是当时的现场，其中标注「未验证」的项均已在真机验收通过，
+> 最新统一口径见仓库根 `LEDGER.md` 与 `docs/STATUS.md`。
+
 日期：2026-11-30 13:21–13:22
 设备：RMX3357 / MT6893 / Mali-G77 MC9 / Android 13 / kernel 4.19.191 / 4 KiB 页
 包：`com.linuxhub.myth.husk`，debug 构建，`app-debug.apk` 1,053,530,381 B / 13:20
