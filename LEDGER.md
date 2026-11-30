@@ -8,7 +8,7 @@
 ## 0 · 一页结论
 
 - 本账 **38 条**：**✅ 33 条已验收** · ⛔ 3 条外部约束 · 📌 2 条不在目标内。
-- 缺陷 **30 条**（W1–W30）：**全部 VERIFIED / FIXED**，明细见 `docs/design/wd-defect-ledger.md`。
+- 缺陷 **31 条**（W1–W31）：**全部 VERIFIED / FIXED**，明细见 `docs/design/wd-defect-ledger.md`。
 - 结论一句话：**WD 链在 Adreno 与 Mali 两条链上都真机跑通并验收。**
   高通（OPPO PLE110 / Adreno 825 / KGSL）：桌面起得来、不闪屏、指针/左右中键/长按右键/触摸板可用；
   键盘、软键盘 IME 文本、剪贴板双向、直接触摸、双指三指手势全部真机验收。
@@ -26,7 +26,7 @@
 | 来源 | 规模 | 处理 |
 |---|---|---|
 | `CHANGELOG.md` 0.1.0 | 首次建档 + 2 条未完成 | 未完成两条 2026-11-28 已闭环，并入 §3 |
-| `docs/design/wd-defect-ledger.md` | 30 条（W1–W30） | 结论并入 §5；明细留在该文件 |
+| `docs/design/wd-defect-ledger.md` | 31 条（W1–W31） | 结论并入 §5；明细留在该文件 |
 | `docs/design/wd-input-map.md` | 输入语义 + 标定 | 并入 §4 输入通道 |
 
 ## 2 · 图例
@@ -71,9 +71,9 @@
 | 22 | 输入映射固化进初始化 | ✅ | evidence 374 §4（删文件 → 重启 → 自动恢复） |
 | 22b | 设置项 1:1 复刻（键名/默认值/规则） | ✅ | `docs/design/wd-settings-parity.md`，无效开关已摘 |
 
-## 5 · 缺陷索引（W1–W30）
+## 5 · 缺陷索引（W1–W31）
 
-W1–W17 见下表；W18–W30 见 `docs/design/wd-defect-ledger.md`。**30 条全部 VERIFIED / FIXED。**
+W1–W17 见下表；W18–W31 见 `docs/design/wd-defect-ledger.md`。**31 条全部 VERIFIED / FIXED。**
 
 | 编号 | 一句话 | 状态 |
 |---|---|---|
@@ -157,5 +157,6 @@ vendored Anland 快照（pin `c1f3916`）有三处健壮性缺口：`recv_fds()`
 | Tiling Assistant 贴边干扰 | 已禁用（W24） |
 | 持久化 | 用户判定不需要，关闭 |
 | 长稳 | 天玑连续 ≥30 分钟无崩溃，用户验收（evidence 380 §5） |
+| 呈现停摆自愈 | 在飞帧 1500 ms 无 ack 自动丢会话重连，真机验收（W31，evidence 381） |
 
 后续增强项：指针加速曲线、端到端门禁脚本化、更多 SoC 与更大页宽支持。

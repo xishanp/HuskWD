@@ -4,12 +4,12 @@
 
 #include "backends/anland/meta-backend-anland.h"
 
-#include "backends/anland/meta-anland-audio.h"
-#include "backends/anland/meta-anland-camera.h"
+#include <glib/gstdio.h>
+
 #include "backends/anland/meta-anland-clipboard.h"
 #include "backends/anland/meta-anland-input.h"
-#include "backends/anland/meta-anland-color.h"
 #include "backends/anland/libdisplay_producer/anland_de_backend.h"
+#include "backends/anland/libdisplay_producer/anland_hdr.h"
 #include "backends/anland/libdisplay_producer/anland_device.h"
 #include "backends/meta-backend-private.h"
 #include "backends/meta-color-device.h"
@@ -42,6 +42,10 @@
 #include <wayland-server-core.h>
 
 #define ANLAND_RECONNECT_INTERVAL_MS 200
+
+/* Stalled-frame guard: see stall_guard_cb(). */
+#define ANLAND_FRAME_STALL_CHECK_MS 250
+#define ANLAND_FRAME_STALL_TIMEOUT_US (1500 * 1000)
 /* Protocol pixel-format convention shared by the daemon and every consumer
  * (see anland_device.h: 1 = ABGR8888). */
 #define ANLAND_MAX_RESOURCE_FDS 64
@@ -58,7 +62,7 @@ enum
 {
   PROP_0,
 
-  PROP_ANLAND_SOCKET,
+  PROP_HUSK_WD_SOCKET,
 };
 
 struct _MetaBackendAnland
@@ -82,8 +86,6 @@ struct _MetaBackendAnland
   /* Connector state as reported by the shared device layer. */
   anland_device_output_t output;
   guint reconnect_source_id;
-  MetaAnlandAudio *audio;
-  MetaAnlandCamera *camera;
   MetaAnlandInput *input;
   MetaAnlandClipboard *clipboard;
   struct wl_protocol_logger *protocol_logger;
@@ -109,12 +111,17 @@ struct _MetaBackendAnland
   uint64_t session_generation;
   uint32_t buffer_count;
   gboolean consumer_active;
-  gboolean hdr_allowed;
-  gboolean hdr_enabled;
-  uint32_t hdr_sdr_white_nits;
-  uint32_t hdr_content_gain_percent;
   gboolean frame_clock_inhibited;
   gboolean frame_pending;
+  /* When the in-flight frame was handed to the consumer (monotonic us), and how
+   * many frames the transport never acknowledged. The legacy transport accepts
+   * one frame at a time and reports PRESENTED only when the consumer raises
+   * buffer-ready again, so a missed edge would leave the frame clock inhibited
+   * forever. stall_guard_cb() turns that into a recovered session instead of a
+   * permanently frozen output. */
+  gint64 frame_pending_since_us;
+  guint stalled_frame_count;
+  guint stall_guard_source_id;
   gboolean warned_sync_fallback;
   int64_t pending_global_frame_counter;
   int64_t pending_view_frame_counter;
@@ -122,24 +129,6 @@ struct _MetaBackendAnland
 };
 
 G_DEFINE_TYPE (MetaBackendAnland, meta_backend_anland, META_TYPE_BACKEND_NATIVE)
-
-ClutterColorState *
-meta_backend_anland_create_output_color_state (MetaBackendAnland *backend)
-{
-  return meta_anland_color_state_new (
-    meta_backend_get_clutter_context (META_BACKEND (backend)),
-    backend->hdr_enabled, TRUE, backend->hdr_sdr_white_nits,
-    backend->hdr_content_gain_percent);
-}
-
-ClutterColorState *
-meta_backend_anland_create_view_color_state (MetaBackendAnland *backend)
-{
-  return meta_anland_color_state_new (
-    meta_backend_get_clutter_context (META_BACKEND (backend)),
-    backend->hdr_enabled, FALSE, backend->hdr_sdr_white_nits,
-    backend->hdr_content_gain_percent);
-}
 
 static void deactivate_consumer (MetaBackendAnland *backend);
 static void invalidate_consumer (MetaBackendAnland *backend);
@@ -487,11 +476,7 @@ handle_resource_input (MetaBackendAnland       *backend,
   int n_fds = 0;
 
   if (event->resource.fdnum == 0)
-    {
-      if (event->resource.type == ANLAND_DEVICE_SERVICE_CAMERA)
-        meta_anland_camera_clear (backend->camera);
-      return TRUE;
-    }
+    return TRUE;
 
   if (event->resource.fdnum > G_N_ELEMENTS (fds) ||
       anland_device_read_fds (backend->device, fds, G_N_ELEMENTS (fds),
@@ -508,37 +493,14 @@ handle_resource_input (MetaBackendAnland       *backend,
       return FALSE;
     }
 
-  if (event->resource.type == ANLAND_DEVICE_SERVICE_CAMERA && backend->camera)
-    {
-      if (event->type == ANLAND_DEVICE_IN_RESOURCE_INVALID || n_fds < 2)
-        {
-          close_resource_fds (fds, n_fds);
-          meta_anland_camera_clear (backend->camera);
-          return TRUE;
-        }
-      meta_anland_camera_set_resources (backend->camera, fds[0], &fds[1],
-                                        n_fds - 1);
-      return TRUE;
-    }
-
   close_resource_fds (fds, n_fds);
   return TRUE;
-}
-
-static void
-request_camera_resources (MetaBackendAnland *backend)
-{
-  if (!backend->camera)
-    return;
-
-  anland_device_request_resources (backend->device,
-                                   ANLAND_DEVICE_SERVICE_CAMERA, NULL);
 }
 
 static char *
 get_default_socket_path (void)
 {
-  const char *socket_path = g_getenv ("ANLAND_SOCKET");
+  const char *socket_path = g_getenv ("HUSK_WD_SOCKET");
   const char *tmpdir;
   const char *prefix;
 
@@ -619,7 +581,7 @@ connect_device (MetaBackendAnland  *backend,
     return TRUE;
 
   /* The socket path is only a hint: the shared device layer also probes
-   * $ANLAND_SOCKET and the well-known locations a container or desktop session
+   * $HUSK_WD_SOCKET and the well-known locations a container or desktop session
    * mounts the daemon on, and records which one answered. */
   config = (anland_de_backend_config_t) {
     .present = { .endpoint = backend->socket_path },
@@ -865,8 +827,7 @@ complete_pending_frame (MetaBackendAnland *backend)
     return;
 
   frame_info = (ClutterFrameInfo) {
-    .global_frame_counter = backend->pending_global_frame_counter,
-    .view_frame_counter = backend->pending_view_frame_counter,
+    .frame_counter = backend->pending_global_frame_counter,
     .refresh_rate = clutter_stage_view_get_refresh_rate (
       CLUTTER_STAGE_VIEW (backend->stage_view)),
     .presentation_time = g_get_monotonic_time (),
@@ -876,14 +837,14 @@ complete_pending_frame (MetaBackendAnland *backend)
   clutter_stage_view_notify_presented (CLUTTER_STAGE_VIEW (backend->stage_view),
                                        &frame_info);
   backend->frame_pending = FALSE;
+  backend->frame_pending_since_us = 0;
 }
 
 static void
 deactivate_consumer (MetaBackendAnland *backend)
 {
-  meta_anland_audio_set_fd (backend->audio, -1);
-  meta_anland_camera_clear (backend->camera);
-  meta_anland_clipboard_set_device (backend->clipboard, NULL);
+  if (backend->clipboard)
+    meta_anland_clipboard_set_device (backend->clipboard, NULL);
 
   if (backend->input_source)
     {
@@ -902,8 +863,6 @@ deactivate_consumer (MetaBackendAnland *backend)
 
   if (backend->stage_view)
     {
-      clutter_stage_view_set_anland_hdr_copy_func (
-        CLUTTER_STAGE_VIEW (backend->stage_view), NULL, NULL);
       clutter_stage_view_set_present_func (
         CLUTTER_STAGE_VIEW (backend->stage_view), NULL, NULL);
 
@@ -931,6 +890,7 @@ deactivate_consumer (MetaBackendAnland *backend)
    * to a buffer set this backend has just dropped. */
   backend->buffer_count = 0;
   backend->frame_pending = FALSE;
+  backend->frame_pending_since_us = 0;
   /* No commit can complete once the session is gone: forget it here so a late
    * PRESENTED/DROPPED from the old session cannot end a future frame. */
   backend->pending_commit_id = 0;
@@ -1004,19 +964,12 @@ apply_render_target (MetaBackendAnland *backend)
       backend->current_buffer = (int) index;
     }
 
-  if (backend->hdr_enabled)
-    {
-      /* Every writable target needs a present, even when the persistent
-       * scene and this slot are current. The empty clip skips scene painting
-       * and a zero-debt final copy but still runs the native present path. */
-      clutter_stage_view_queue_anland_hdr_copy (
-        CLUTTER_STAGE_VIEW (backend->stage_view));
-    }
-  else
-    clutter_stage_view_add_redraw_clip (CLUTTER_STAGE_VIEW (backend->stage_view),
-                                        NULL);
+  clutter_stage_view_add_redraw_clip (CLUTTER_STAGE_VIEW (backend->stage_view),
+                                      NULL);
   uninhibit_frame_clock (backend);
-  clutter_stage_view_schedule_update_now (CLUTTER_STAGE_VIEW (backend->stage_view));
+  /* 不再强制 schedule_update_now：它会在壳自己的绘制节奏之外再插一次立即重画，
+   * 这次重画往往只有背景 damage，落到刚换好的槽里 → 面板/dock 被背景覆盖
+   * （表现：那块跟着壁纸变、输入仍能穿透）。交给壳的帧时钟。 */
 }
 
 static void
@@ -1092,6 +1045,7 @@ dispatch_present_events (MetaBackendAnland *backend)
               if (backend->frame_pending && backend->stage_view)
                 {
                   backend->frame_pending = FALSE;
+                  backend->frame_pending_since_us = 0;
                   clutter_stage_view_notify_ready (
                     CLUTTER_STAGE_VIEW (backend->stage_view));
                 }
@@ -1132,35 +1086,12 @@ on_stage_view_present (ClutterStageView *stage_view,
     return FALSE;
 
   framebuffer = clutter_stage_view_get_onscreen (stage_view);
-  if (backend->hdr_enabled)
-    {
-      CoglFramebuffer *scene = clutter_stage_view_get_framebuffer (stage_view);
-      if (scene == framebuffer ||
-          cogl_framebuffer_get_red_bits (scene) < 16 ||
-          cogl_framebuffer_get_green_bits (scene) < 16 ||
-          cogl_framebuffer_get_blue_bits (scene) < 16)
-        {
-          g_warning ("Anland HDR refused: Clutter did not render into real FP16 storage");
-          invalidate_consumer (backend);
-          clutter_frame_set_result (frame, CLUTTER_FRAME_RESULT_IDLE);
-          return TRUE;
-        }
-    }
   cogl_context = cogl_framebuffer_get_context (framebuffer);
   cogl_framebuffer_flush (framebuffer);
 
-#if defined(ANLAND_MUTTER_50) || defined(ANLAND_MUTTER_51)
-  if (cogl_context_has_winsys_feature (cogl_context,
-                                       COGL_WINSYS_FEATURE_SYNC_FD))
-#else
-  if (cogl_context_has_feature (cogl_context, COGL_FEATURE_ID_SYNC_FD))
-#endif
-#ifdef ANLAND_MUTTER_51
-    fence_fd = cogl_renderer_get_latest_sync_fd (
-      cogl_display_get_renderer (cogl_context_get_display (cogl_context)));
-#else
-    fence_fd = cogl_context_get_latest_sync_fd (cogl_context);
-#endif
+  /* mutter 46 没有 COGL_FEATURE_ID_SYNC_FD / cogl_context_get_latest_sync_fd()，
+   * 拿不到可导出的原生 fence fd，第一阶段按同步渲染走（与上游「fence 不可用时
+   * 等渲染完成」的分支一致）。帧率/延迟优化放到 0.0.39 后续补。 */
 
   /* Native fence support is a capability, not a guarantee that this particular
    * export succeeded. Without an fd, wait for rendering before committing the
@@ -1173,6 +1104,68 @@ on_stage_view_present (ClutterStageView *stage_view,
           backend->warned_sync_fallback = TRUE;
         }
       cogl_framebuffer_finish (framebuffer);
+    }
+
+  /* HUSK_WD_DUMP: temporary on-demand capture. The host creates
+   * /tmp/husk-wd-dump-request immediately before screencap, then removes it. */
+  if (g_file_test ("/tmp/husk-wd-dump-request", G_FILE_TEST_EXISTS))
+    {
+      int dw = cogl_framebuffer_get_width (framebuffer);
+      int dh = cogl_framebuffer_get_height (framebuffer);
+      guint8 *rgba = g_malloc ((gsize) dw * dh * 4);
+      gsize len;
+      gsize o;
+      guint8 *ppm;
+      int n;
+      gsize i;
+
+      cogl_framebuffer_read_pixels (framebuffer, 0, 0, dw, dh,
+                                    COGL_PIXEL_FORMAT_RGBA_8888, rgba);
+      {
+        guint64 alpha_sum = 0;
+        guint alpha_zero = 0;
+        guint alpha_min = 255;
+        guint alpha_max = 0;
+        gsize ai;
+        for (ai = 0; ai < (gsize) dw * dh; ai++)
+          {
+            guint a = rgba[ai * 4 + 3];
+            alpha_sum += a;
+            if (a == 0) alpha_zero++;
+            if (a < alpha_min) alpha_min = a;
+            if (a > alpha_max) alpha_max = a;
+          }
+        g_message ("HUSK_WD_ALPHA min=%u max=%u zero=%u avg=%.3f",
+                   alpha_min, alpha_max, alpha_zero,
+                   (double) alpha_sum / ((gsize) dw * dh));
+      }
+      g_file_set_contents ("/tmp/husk-wd-frame.rgba", (const char *) rgba,
+                           (gssize) dw * dh * 4, NULL);
+      len = 64 + (gsize) dw * dh * 3;
+      ppm = g_malloc0 (len);
+      n = g_snprintf ((char *) ppm, 64, "P6\n%d %d\n255\n", dw, dh);
+      o = (gsize) n;
+      for (i = 0; i < (gsize) dw * dh; i++)
+        {
+          ppm[o++] = rgba[i * 4 + 0];
+          ppm[o++] = rgba[i * 4 + 1];
+          ppm[o++] = rgba[i * 4 + 2];
+        }
+      g_file_set_contents ("/tmp/husk-wd-frame.ppm", (const char *) ppm,
+                           (gssize) o, NULL);
+      g_free (ppm);
+      g_free (rgba);
+      {
+        MtkRectangle lyt;
+        clutter_stage_view_get_layout (CLUTTER_STAGE_VIEW (stage_view), &lyt);
+        g_message ("HUSK_WD_DUMP frame=%" G_GINT64_FORMAT
+                   " buffer=%d/%u layout=%d,%d %dx%d scale=%.3f fb=%dx%d",
+                   global_frame_counter, backend->current_buffer,
+                   backend->buffer_count, lyt.x, lyt.y, lyt.width, lyt.height,
+                   clutter_stage_view_get_scale (CLUTTER_STAGE_VIEW (stage_view)),
+                   dw, dh);
+      }
+      g_unlink ("/tmp/husk-wd-dump-request");
     }
 
   /* Submit through the shared commit contract instead of pushing the fence and
@@ -1192,7 +1185,7 @@ on_stage_view_present (ClutterStageView *stage_view,
     {
       if (fence_fd >= 0)
         close (fence_fd);
-      clutter_frame_set_result (frame, CLUTTER_FRAME_RESULT_IDLE);
+      clutter_stage_view_notify_ready (stage_view);
       return TRUE;
     }
 
@@ -1225,7 +1218,7 @@ on_stage_view_present (ClutterStageView *stage_view,
     {
       /* The commit was refused (back-pressure or no session): the frame did not
        * reach the consumer, so it must not be reported as pending presented. */
-      clutter_frame_set_result (frame, CLUTTER_FRAME_RESULT_IDLE);
+      clutter_stage_view_notify_ready (stage_view);
       return TRUE;
     }
 
@@ -1233,6 +1226,7 @@ on_stage_view_present (ClutterStageView *stage_view,
   backend->pending_global_frame_counter = global_frame_counter;
   backend->pending_view_frame_counter = clutter_frame_get_count (frame);
   backend->frame_pending = TRUE;
+  backend->frame_pending_since_us = g_get_monotonic_time ();
 
   if (anland_de_backend_present (backend->present_backend) != 0)
     {
@@ -1240,71 +1234,23 @@ on_stage_view_present (ClutterStageView *stage_view,
        * the frame; do not leave it counted as in flight here. */
       backend->frame_pending = FALSE;
       backend->pending_commit_id = 0;
-      clutter_frame_set_result (frame, CLUTTER_FRAME_RESULT_IDLE);
+      clutter_stage_view_notify_ready (stage_view);
       return TRUE;
     }
 
   inhibit_frame_clock (backend);
-  clutter_frame_set_result (frame, CLUTTER_FRAME_RESULT_PENDING_PRESENTED);
+
+  /* mutter 46 owns the frame result here: MetaStageNative's redraw_view sets
+   * CLUTTER_FRAME_RESULT_PENDING_PRESENTED itself once this present hook
+   * returns (ClutterFrame results are one-shot in 46, unlike the 48/51
+   * semantics the upstream backend was written against). Setting it here as
+   * well triggered, twice per frame:
+   *   meta_stage_native_redraw_view: (!clutter_frame_has_result (frame))
+   *   clutter_frame_set_result:      (!frame->has_result)
+   * and corrupted the damage/frame bookkeeping. This hook now only commits and
+   * presents the rendered framebuffer; completion still runs through
+   * complete_pending_frame() -> clutter_stage_view_notify_presented(). */
   return TRUE;
-}
-
-/* The shared input layer has validated and stored this session's reference.
- * Refresh both native client preferences and the linear scene, then invalidate
- * every rotating target: an old slot must not retain the previous brightness. */
-static void
-update_hdr_sdr_white (MetaBackendAnland *backend)
-{
-  uint32_t white = anland_device_hdr_sdr_white_nits (backend->device);
-  MetaColorDevice *color_device;
-  MtkRectangle layout;
-
-  if (!backend->hdr_enabled || white == backend->hdr_sdr_white_nits ||
-      !backend->stage_view || !backend->virtual_monitor)
-    return;
-
-  backend->hdr_sdr_white_nits = white;
-  color_device = meta_color_manager_get_color_device (
-    meta_backend_get_color_manager (META_BACKEND (backend)),
-    meta_output_get_monitor (meta_virtual_monitor_get_output (backend->virtual_monitor)));
-  if (color_device)
-    meta_color_device_update (color_device);
-
-  clutter_stage_view_get_layout (CLUTTER_STAGE_VIEW (backend->stage_view), &layout);
-  for (uint32_t i = 0; i < backend->buffer_count; i++)
-    {
-      g_clear_pointer (&backend->buffer_damage[i], mtk_region_unref);
-      backend->buffer_damage[i] = mtk_region_create_rectangle (&layout);
-    }
-  clutter_stage_view_add_redraw_clip (CLUTTER_STAGE_VIEW (backend->stage_view), NULL);
-  clutter_stage_view_schedule_update_now (CLUTTER_STAGE_VIEW (backend->stage_view));
-}
-
-static void
-update_hdr_content_gain (MetaBackendAnland *backend)
-{
-  uint32_t percent = anland_device_hdr_content_gain_percent (backend->device);
-  g_autoptr (ClutterColorState) scene = NULL;
-  MtkRectangle layout;
-
-  if (!backend->hdr_enabled || percent == backend->hdr_content_gain_percent ||
-      !backend->stage_view)
-    return;
-
-  backend->hdr_content_gain_percent = percent;
-  /* A fresh scene state makes each client texture attach the render-local
-   * source conversion for this gain. Native caches distinguish its reference
-   * luminance; neither the output preference nor SDR white changes. */
-  scene = meta_backend_anland_create_view_color_state (backend);
-  clutter_stage_view_set_color_state (CLUTTER_STAGE_VIEW (backend->stage_view), scene);
-  clutter_stage_view_get_layout (CLUTTER_STAGE_VIEW (backend->stage_view), &layout);
-  for (uint32_t i = 0; i < backend->buffer_count; i++)
-    {
-      g_clear_pointer (&backend->buffer_damage[i], mtk_region_unref);
-      backend->buffer_damage[i] = mtk_region_create_rectangle (&layout);
-    }
-  clutter_stage_view_add_redraw_clip (CLUTTER_STAGE_VIEW (backend->stage_view), NULL);
-  clutter_stage_view_schedule_update_now (CLUTTER_STAGE_VIEW (backend->stage_view));
 }
 
 static gboolean
@@ -1336,20 +1282,6 @@ input_source_dispatch (gpointer user_data)
               invalidate_consumer (backend);
               return G_SOURCE_REMOVE;
             }
-          continue;
-        }
-
-      if (event.type == ANLAND_DEVICE_IN_ACTION &&
-          event.input_action.action == ANLAND_HDR_ACTION_SDR_WHITE)
-        {
-          update_hdr_sdr_white (backend);
-          continue;
-        }
-
-      if (event.type == ANLAND_DEVICE_IN_ACTION &&
-          event.input_action.action == ANLAND_HDR_ACTION_CONTENT_GAIN)
-        {
-          update_hdr_content_gain (backend);
           continue;
         }
 
@@ -1425,53 +1357,6 @@ buffer_ready_source_dispatch (gpointer user_data)
 }
 
 static gboolean
-check_hdr_render_support (CoglContext *context,
-                          int          width,
-                          int          height,
-                          GError     **error)
-{
-  g_autoptr (CoglTexture) texture =
-    cogl_texture_2d_new_with_format (context, width, height,
-                                    COGL_PIXEL_FORMAT_RGBA_FP_16161616_PRE);
-  g_autoptr (CoglOffscreen) offscreen = NULL;
-
-  if (!cogl_texture_allocate (texture, error))
-    return FALSE;
-  offscreen = cogl_offscreen_new_with_texture (texture);
-  if (!cogl_framebuffer_allocate (COGL_FRAMEBUFFER (offscreen), error))
-    return FALSE;
-  if (cogl_framebuffer_get_red_bits (COGL_FRAMEBUFFER (offscreen)) < 16 ||
-      cogl_framebuffer_get_green_bits (COGL_FRAMEBUFFER (offscreen)) < 16 ||
-      cogl_framebuffer_get_blue_bits (COGL_FRAMEBUFFER (offscreen)) < 16)
-    {
-      g_set_error (error, G_IO_ERROR, G_IO_ERROR_NOT_SUPPORTED,
-                   "Anland HDR requires a real FP16 Clutter render target");
-      return FALSE;
-    }
-  return TRUE;
-}
-
-/* Clutter paints the single persistent scene only for new stage damage. Its
- * native final color pass separately repairs everything this consumer slot
- * missed. Regions stay in stage coordinates: Clutter handles scale/rotation
- * once, in paint_transformed_framebuffer(). */
-static MtkRegion *
-get_hdr_copy_region (ClutterStageView *view,
-                     const MtkRegion  *redraw_clip,
-                     gpointer          user_data)
-{
-  MetaBackendAnland *backend = user_data;
-
-  g_return_val_if_fail (backend->consumer_active && backend->hdr_enabled, NULL);
-  g_return_val_if_fail (backend->current_buffer >= 0 &&
-                       backend->current_buffer < (int) backend->buffer_count, NULL);
-  return meta_anland_accumulate_copy_damage (backend->buffer_damage,
-                                              backend->buffer_count,
-                                              backend->current_buffer,
-                                              redraw_clip);
-}
-
-static gboolean
 activate_consumer (MetaBackendAnland *backend)
 {
   MetaRenderer *renderer = meta_backend_get_renderer (META_BACKEND (backend));
@@ -1481,7 +1366,6 @@ activate_consumer (MetaBackendAnland *backend)
   uint32_t probe_width;
   uint32_t probe_height;
   enum anland_hdr_mode color_mode;
-  MetaColorDevice *color_device;
   int n_buffers;
   int buffer_ready_fd;
   int buffer_ready_source_fd = -1;
@@ -1501,7 +1385,7 @@ activate_consumer (MetaBackendAnland *backend)
    * mismatch, refresh-rate mismatch) would otherwise leak one fd per attempt. */
   probe_width = probe.width;
   probe_height = probe.height;
-  color_mode = anland_hdr_mode_for_hal (probe.format, backend->hdr_allowed);
+  color_mode = anland_hdr_mode_for_hal (probe.format, FALSE);
   close (probe.fd);
   probe.fd = -1;
 
@@ -1526,23 +1410,6 @@ activate_consumer (MetaBackendAnland *backend)
 
   if (!ensure_stage_view (backend, &error))
     return FALSE;
-
-  color_device = meta_color_manager_get_color_device (
-    meta_backend_get_color_manager (META_BACKEND (backend)),
-    meta_output_get_monitor (meta_virtual_monitor_get_output (backend->virtual_monitor)));
-  if (!color_device)
-    {
-      g_set_error (&error, G_IO_ERROR, G_IO_ERROR_FAILED,
-                   "Anland virtual monitor has no color device");
-      goto failed;
-    }
-
-  if (!backend->clipboard)
-    {
-      g_set_error (&error, G_IO_ERROR, G_IO_ERROR_FAILED,
-                   "Anland clipboard bridge is unavailable");
-      goto failed;
-    }
 
   if (cogl_framebuffer_get_width (backend->placeholder_framebuffer) !=
         (int) probe_width ||
@@ -1569,7 +1436,7 @@ activate_consumer (MetaBackendAnland *backend)
         goto failed;
 
       if (!validate_buffer_info (&fb, &error) ||
-          anland_hdr_mode_for_hal (fb.format, backend->hdr_allowed) != color_mode ||
+          anland_hdr_mode_for_hal (fb.format, FALSE) != color_mode ||
           fb.width != probe_width || fb.height != probe_height)
         {
           if (!error)
@@ -1604,9 +1471,11 @@ activate_consumer (MetaBackendAnland *backend)
         drm_format, format_info->cogl_format,
         1, &fd, &stride, &offset, &modifier, &error);
 #else
+      /* 46 的签名是单平面、fd 传值：(renderer, fd, w, h, stride, offset,
+       * modifier, drm_format, error)。48 才改成 n_planes + fd 数组。 */
       framebuffers[i] = meta_renderer_native_create_dma_buf_framebuffer (
-        renderer_native, fb.width, fb.height,
-        drm_format, 1, &fd, &stride, &offset, &modifier, &error);
+        renderer_native, fd, fb.width, fb.height,
+        stride, offset, &modifier, drm_format, &error);
 #endif
 
       /* meta_renderer_native_create_dma_buf_framebuffer() imports the dmabuf
@@ -1638,12 +1507,6 @@ activate_consumer (MetaBackendAnland *backend)
           goto failed;
         }
     }
-
-  if (color_mode == ANLAND_HDR_HDR10 &&
-      !check_hdr_render_support (
-        cogl_framebuffer_get_context (framebuffers[0]),
-        probe_width, probe_height, &error))
-    goto failed;
 
   buffer_ready_fd = anland_device_buffer_ready_fd (backend->device);
   buffer_ready_source_fd = fcntl (buffer_ready_fd, F_DUPFD_CLOEXEC, 3);
@@ -1677,25 +1540,9 @@ activate_consumer (MetaBackendAnland *backend)
   /* Import and capability checks are complete. Publish the wire color through
    * MetaColorDevice too, so Wayland HDR clients receive the actual preference.
    * RendererView uses our linear scene state instead of blending PQ values. */
-  backend->hdr_enabled = color_mode == ANLAND_HDR_HDR10;
-  backend->hdr_sdr_white_nits = anland_device_hdr_sdr_white_nits (backend->device);
-  backend->hdr_content_gain_percent = anland_device_hdr_content_gain_percent (backend->device);
-  clutter_stage_view_set_anland_hdr_copy_func (
-    CLUTTER_STAGE_VIEW (backend->stage_view),
-    backend->hdr_enabled ? get_hdr_copy_region : NULL,
-    backend->hdr_enabled ? backend : NULL);
-  meta_color_device_update (color_device);
-  /* A reconnect can keep identical output metadata while restoring a different
-   * content gain. Do not depend on color-device equality to refresh the scene. */
-  {
-    g_autoptr (ClutterColorState) scene =
-      meta_backend_anland_create_view_color_state (backend);
-    clutter_stage_view_set_color_state (CLUTTER_STAGE_VIEW (backend->stage_view), scene);
-  }
+  /* 第一阶段只有 SDR：HDR/色彩管理链路未接（见 docs/design/wd-mutter46-port.md）。 */
   clutter_stage_view_add_redraw_clip (CLUTTER_STAGE_VIEW (backend->stage_view), NULL);
-  g_message ("Anland consumer color: %s (SDR white %u nit)", backend->hdr_enabled
-             ? "BT.2020/PQ 10bit, linear FP16 scene, 1000-nit peak"
-             : "sRGB 8bit", backend->hdr_sdr_white_nits);
+  g_message ("Anland consumer color: sRGB 8bit (HDR disabled in this build)");
 
   for (i = 0; i < n_buffers; i++)
     {
@@ -1705,7 +1552,8 @@ activate_consumer (MetaBackendAnland *backend)
       backend->buffer_damage[i] = mtk_region_create_rectangle (&layout);
     }
   backend->consumer_active = TRUE;
-  meta_anland_clipboard_set_device (backend->clipboard, backend->device);
+  if (backend->clipboard)
+    meta_anland_clipboard_set_device (backend->clipboard, backend->device);
   backend->current_buffer = -1;
   backend->pending_commit_id = 0;
   /* This backend now serves the session whose buffers it just imported, so it
@@ -1724,10 +1572,6 @@ activate_consumer (MetaBackendAnland *backend)
     input_source_fd, "[mutter] Anland input",
     input_source_prepare, input_source_dispatch, backend, NULL);
   g_source_attach (backend->input_source, NULL);
-  meta_anland_audio_set_fd (backend->audio,
-                            anland_device_audio_fd (
-                              backend->device));
-  request_camera_resources (backend);
   /* An initial reconnect publishes an event, but rebuilding a renderer view
    * during the SAME consumer session does not publish a second one. Drain any
    * events, then adopt the current target explicitly if still active; the
@@ -1757,6 +1601,42 @@ failed:
 }
 
 static gboolean reconnect_cb (gpointer user_data);
+
+/* The presentation transport takes one frame at a time: submit() refuses a new
+ * commit while one is in flight, and PRESENTED is only emitted when the consumer
+ * raises buffer-ready again. If that edge is lost the compositor waits for an
+ * acknowledgement that never comes: the frame clock stays inhibited, present()
+ * is never called again, and the output keeps whatever was last scanned out.
+ * Users see a frozen desktop, cursor leftovers or a black screen.
+ *
+ * Nothing else in this backend can notice that state, so check the age of the
+ * in-flight frame here and rebuild the session when it stops making progress.
+ * Dropping it is safe: deactivate_consumer() releases the frame and the
+ * reconnect tick rebuilds the buffers. */
+static gboolean
+stall_guard_cb (gpointer user_data)
+{
+  MetaBackendAnland *backend = user_data;
+  gint64 elapsed_us;
+
+  if (!backend->consumer_active || !backend->frame_pending ||
+      backend->frame_pending_since_us == 0)
+    return G_SOURCE_CONTINUE;
+
+  elapsed_us = g_get_monotonic_time () - backend->frame_pending_since_us;
+  if (elapsed_us < ANLAND_FRAME_STALL_TIMEOUT_US)
+    return G_SOURCE_CONTINUE;
+
+  backend->stalled_frame_count++;
+  g_warning ("Anland frame stalled for %" G_GINT64_FORMAT " ms (count %u): the "
+             "consumer never acknowledged it; dropping the session so the "
+             "compositor can present again",
+             elapsed_us / 1000,
+             backend->stalled_frame_count);
+
+  invalidate_consumer (backend);
+  return G_SOURCE_CONTINUE;
+}
 
 static void
 schedule_reconnect (MetaBackendAnland *backend)
@@ -1841,39 +1721,40 @@ reconnect_cb (gpointer user_data)
   return G_SOURCE_REMOVE;
 }
 
-static gboolean
-meta_backend_anland_init_post (MetaBackend  *backend,
-                               GError      **error)
+/* 46 的 MetaBackendClass 只有 post_init（void），48 才改成可失败的
+ * init_post()。这里保留「初始化失败就告警并降级」的语义：装不上 input /
+ * 连不上 consumer 都不崩后端，交给后面的重连逻辑。 */
+static void
+meta_backend_anland_post_init (MetaBackend *backend)
 {
   MetaBackendClass *parent_class =
     META_BACKEND_CLASS (meta_backend_anland_parent_class);
   MetaBackendAnland *backend_anland = META_BACKEND_ANLAND (backend);
+  g_autoptr (GError) error = NULL;
 
-  if (!parent_class->init_post (backend, error))
-    return FALSE;
+  parent_class->post_init (backend);
 
   backend_anland->input = meta_anland_input_new (
-    backend, on_input_display_refresh, backend_anland, error);
+    backend, on_input_display_refresh, backend_anland, &error);
   if (!backend_anland->input)
-    return FALSE;
-
-  backend_anland->audio = meta_anland_audio_new ();
-  if (!backend_anland->audio)
-    g_warning ("Failed to initialize Anland audio bridge");
-
-  backend_anland->camera = meta_anland_camera_new ();
-  if (!backend_anland->camera)
-    g_warning ("Failed to initialize Anland camera bridge");
+    {
+      g_warning ("Failed to create Anland input: %s", error->message);
+      g_clear_error (&error);
+      return;
+    }
 
   g_signal_connect_object (meta_backend_get_context (backend), "started",
                            G_CALLBACK (on_context_started), backend, 0);
 
-  if (!connect_device (backend_anland, error))
-    return FALSE;
+  if (!connect_device (backend_anland, &error))
+    {
+      g_warning ("Failed to connect Anland consumer: %s", error->message);
+      g_clear_error (&error);
+      return;
+    }
 
   anland_device_set_fallback_cb (backend_anland->device, on_device_fallback,
                                  backend_anland);
-  return TRUE;
 }
 
 static void
@@ -1904,7 +1785,7 @@ meta_backend_anland_set_property (GObject      *object,
 
   switch (prop_id)
     {
-    case PROP_ANLAND_SOCKET:
+    case PROP_HUSK_WD_SOCKET:
       if (g_value_get_string (value))
         {
           g_free (backend->socket_path);
@@ -1926,6 +1807,7 @@ meta_backend_anland_dispose (GObject *object)
   MetaBackendAnland *backend = META_BACKEND_ANLAND (object);
 
   g_clear_handle_id (&backend->reconnect_source_id, g_source_remove);
+  g_clear_handle_id (&backend->stall_guard_source_id, g_source_remove);
   if (backend->protocol_logger)
     {
       wl_protocol_logger_destroy (backend->protocol_logger);
@@ -1935,8 +1817,6 @@ meta_backend_anland_dispose (GObject *object)
   g_clear_pointer (&backend->constraint_watches, g_hash_table_unref);
   clear_device (backend);
   uninhibit_frame_clock (backend);
-  g_clear_pointer (&backend->audio, meta_anland_audio_free);
-  g_clear_pointer (&backend->camera, meta_anland_camera_free);
   g_clear_pointer (&backend->clipboard, meta_anland_clipboard_free);
   g_clear_pointer (&backend->input, meta_anland_input_free);
   g_clear_object (&backend->placeholder_framebuffer);
@@ -1955,12 +1835,12 @@ meta_backend_anland_class_init (MetaBackendAnlandClass *klass)
 
   object_class->set_property = meta_backend_anland_set_property;
   object_class->dispose = meta_backend_anland_dispose;
-  backend_class->init_post = meta_backend_anland_init_post;
+  backend_class->post_init = meta_backend_anland_post_init;
   backend_class->update_stage = meta_backend_anland_update_stage;
 
   g_object_class_install_property (
-    object_class, PROP_ANLAND_SOCKET,
-    g_param_spec_string ("anland-socket", NULL, NULL, NULL,
+    object_class, PROP_HUSK_WD_SOCKET,
+    g_param_spec_string ("wd-socket", NULL, NULL, NULL,
                          G_PARAM_WRITABLE |
                          G_PARAM_CONSTRUCT_ONLY |
                          G_PARAM_STATIC_STRINGS));
@@ -1969,14 +1849,12 @@ meta_backend_anland_class_init (MetaBackendAnlandClass *klass)
 static void
 meta_backend_anland_init (MetaBackendAnland *backend_anland)
 {
-  const char *hdr_policy = g_getenv ("ANLAND_HDR");
-  backend_anland->hdr_allowed = !anland_hdr_environment_disabled (hdr_policy);
-  backend_anland->hdr_sdr_white_nits = ANLAND_HDR_SDR_WHITE_NITS;
-  backend_anland->hdr_content_gain_percent = ANLAND_HDR_CONTENT_GAIN_DEFAULT_PERCENT;
   backend_anland->socket_path = get_default_socket_path ();
   backend_anland->current_buffer = -1;
   backend_anland->constraint_watches =
     g_hash_table_new (g_direct_hash, g_direct_equal);
+  backend_anland->stall_guard_source_id =
+    g_timeout_add (ANLAND_FRAME_STALL_CHECK_MS, stall_guard_cb, backend_anland);
 }
 
 gboolean

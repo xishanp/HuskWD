@@ -139,3 +139,52 @@
    正确 `HOME=$P/home/husk`；且运行中 shell 不热加载，需 `gnome-extensions disable/enable ubuntu-dock@ubuntu.com`。
 3. **"软件渲染帧 98% 一致" 作废**：`HuskRuntime.writeGpuEnv()` 每次启动重写 `etc/husk/gpu-env`，
    手改被覆盖，那次会话仍是 zink。A/B 必须走 `etc/husk/gpu-env.extra`。
+
+## W31 呈现停摆：消费者不 ack 时画面冻结 / 黑屏
+
+**发现方式**：用户回报「播几秒闪一下黑屏、鼠标留残影」。先按旧结论查断言，两条断言在
+`doro-gnome-shell.log` 里都是 0 次，录像也不会崩（`gst-launch` 正常 EOS、RSS 稳定），
+旧判断被推翻，重新读呈现链代码后定位到本缺陷。
+
+### 根因（FACT，代码级）
+
+`anland_scene_legacy.c` 的传输契约是**一次只允许一帧在飞**：
+
+- `legacy_submit()`：只要 `pending_commit` 或 `inflight_commit` 非 0 就直接拒收；
+- `pump()`：**只有消费者再次抬起 buffer-ready（要下一块 buffer）时**，才把在飞那帧
+  报成 `PRESENTED`。
+
+mutter 侧对应的是 `on_stage_view_present()` 提交后 `inhibit_frame_clock()`，
+收到 `PRESENTED` 走 `complete_pending_frame()` 才解禁。于是**一旦那次 buffer-ready 边沿丢了**
+（消费者卡顿、SurfaceFlinger 侧换缓冲、应用切前后台等都会），就出现：
+
+1. `frame_pending` 永远为真，帧时钟一直 inhibit → 合成器不再 present；
+2. 屏幕上留着最后一帧（冻结），指针覆盖层继续动 → 看是「残影」；
+3. 应用侧把 surface 清掉或重建 → 全黑；
+4. 传输层 `pending/inflight` 也永远非 0 → 之后每一帧 `submit()` 都被拒，自己恢复不了。
+
+### 修复（`meta-backend-anland.c`）
+
+- 新增 `frame_pending_since_us` / `stalled_frame_count` / `stall_guard_source_id`；
+- `on_stage_view_present()` 交付成功后记时间戳；`complete_pending_frame()`、
+  `deactivate_consumer()`、`COMMIT_DROPPED` 分支清零；
+- 新增 `stall_guard_cb()`，250 ms 轮询；在飞帧超过 **1500 ms** 无 ack 就打一条
+  `Anland frame stalled for N ms (count M)`，调用 `invalidate_consumer()` 主动丢会话，
+  由既有 200 ms 重连 tick 重建 buffer 并继续出帧。
+
+丢会话而不是只补一次 `notify_presented`：只补通知的话传输层 `pending/inflight` 仍是脏的，
+下一帧照样被拒，会变成「永远不会再出帧」。
+
+### 验证（真机，天玑 RMX3357）
+
+| 项 | 数据 |
+|---|---|
+| 编译 | 设备内原生 aarch64，`readelf -h` → `Machine: AArch64` |
+| 运行 | 新 `libmutter-14.so.0.0.0` 装入 rootfs 后重启会话 |
+| 1080p60 连播 3 遍 | 3 次 `gst-launch` 全部 `Execution ended after 0:00:10.00`，退出码 0 |
+| 停摆告警（新） | 0 次 |
+| `clutter_frame_has_result` / `set_result` | 0 / 0 次 |
+| 播放结束 | 每遍结束都回到壁纸，不再黑屏 |
+| 会话日志总行数 | 200 行，无新增错误 |
+
+证据：`docs/design/evidence/381-wd-frame-stall-guard-20261130.md`。

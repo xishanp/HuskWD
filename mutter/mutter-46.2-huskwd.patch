@@ -8950,7 +8950,7 @@ diff --git a/src/backends/anland/meta-anland-keyboard.inc b/src/backends/anland/
 diff --git a/src/backends/anland/meta-backend-anland.c b/src/backends/anland/meta-backend-anland.c
 --- a/src/backends/anland/meta-backend-anland.c
 +++ b/src/backends/anland/meta-backend-anland.c
-@@ -0,0 +1,1813 @@
+@@ -0,0 +1,1869 @@
 +/* -*- mode: C; c-file-style: "gnu"; indent-tabs-mode: nil; -*- */
 +
 +#include "config.h"
@@ -8995,6 +8995,10 @@ diff --git a/src/backends/anland/meta-backend-anland.c b/src/backends/anland/met
 +#include <wayland-server-core.h>
 +
 +#define ANLAND_RECONNECT_INTERVAL_MS 200
++
++/* Stalled-frame guard: see stall_guard_cb(). */
++#define ANLAND_FRAME_STALL_CHECK_MS 250
++#define ANLAND_FRAME_STALL_TIMEOUT_US (1500 * 1000)
 +/* Protocol pixel-format convention shared by the daemon and every consumer
 + * (see anland_device.h: 1 = ABGR8888). */
 +#define ANLAND_MAX_RESOURCE_FDS 64
@@ -9062,6 +9066,15 @@ diff --git a/src/backends/anland/meta-backend-anland.c b/src/backends/anland/met
 +  gboolean consumer_active;
 +  gboolean frame_clock_inhibited;
 +  gboolean frame_pending;
++  /* When the in-flight frame was handed to the consumer (monotonic us), and how
++   * many frames the transport never acknowledged. The legacy transport accepts
++   * one frame at a time and reports PRESENTED only when the consumer raises
++   * buffer-ready again, so a missed edge would leave the frame clock inhibited
++   * forever. stall_guard_cb() turns that into a recovered session instead of a
++   * permanently frozen output. */
++  gint64 frame_pending_since_us;
++  guint stalled_frame_count;
++  guint stall_guard_source_id;
 +  gboolean warned_sync_fallback;
 +  int64_t pending_global_frame_counter;
 +  int64_t pending_view_frame_counter;
@@ -9777,6 +9790,7 @@ diff --git a/src/backends/anland/meta-backend-anland.c b/src/backends/anland/met
 +  clutter_stage_view_notify_presented (CLUTTER_STAGE_VIEW (backend->stage_view),
 +                                       &frame_info);
 +  backend->frame_pending = FALSE;
++  backend->frame_pending_since_us = 0;
 +}
 +
 +static void
@@ -9829,6 +9843,7 @@ diff --git a/src/backends/anland/meta-backend-anland.c b/src/backends/anland/met
 +   * to a buffer set this backend has just dropped. */
 +  backend->buffer_count = 0;
 +  backend->frame_pending = FALSE;
++  backend->frame_pending_since_us = 0;
 +  /* No commit can complete once the session is gone: forget it here so a late
 +   * PRESENTED/DROPPED from the old session cannot end a future frame. */
 +  backend->pending_commit_id = 0;
@@ -9983,6 +9998,7 @@ diff --git a/src/backends/anland/meta-backend-anland.c b/src/backends/anland/met
 +              if (backend->frame_pending && backend->stage_view)
 +                {
 +                  backend->frame_pending = FALSE;
++                  backend->frame_pending_since_us = 0;
 +                  clutter_stage_view_notify_ready (
 +                    CLUTTER_STAGE_VIEW (backend->stage_view));
 +                }
@@ -10163,6 +10179,7 @@ diff --git a/src/backends/anland/meta-backend-anland.c b/src/backends/anland/met
 +  backend->pending_global_frame_counter = global_frame_counter;
 +  backend->pending_view_frame_counter = clutter_frame_get_count (frame);
 +  backend->frame_pending = TRUE;
++  backend->frame_pending_since_us = g_get_monotonic_time ();
 +
 +  if (anland_de_backend_present (backend->present_backend) != 0)
 +    {
@@ -10538,6 +10555,42 @@ diff --git a/src/backends/anland/meta-backend-anland.c b/src/backends/anland/met
 +
 +static gboolean reconnect_cb (gpointer user_data);
 +
++/* The presentation transport takes one frame at a time: submit() refuses a new
++ * commit while one is in flight, and PRESENTED is only emitted when the consumer
++ * raises buffer-ready again. If that edge is lost the compositor waits for an
++ * acknowledgement that never comes: the frame clock stays inhibited, present()
++ * is never called again, and the output keeps whatever was last scanned out.
++ * Users see a frozen desktop, cursor leftovers or a black screen.
++ *
++ * Nothing else in this backend can notice that state, so check the age of the
++ * in-flight frame here and rebuild the session when it stops making progress.
++ * Dropping it is safe: deactivate_consumer() releases the frame and the
++ * reconnect tick rebuilds the buffers. */
++static gboolean
++stall_guard_cb (gpointer user_data)
++{
++  MetaBackendAnland *backend = user_data;
++  gint64 elapsed_us;
++
++  if (!backend->consumer_active || !backend->frame_pending ||
++      backend->frame_pending_since_us == 0)
++    return G_SOURCE_CONTINUE;
++
++  elapsed_us = g_get_monotonic_time () - backend->frame_pending_since_us;
++  if (elapsed_us < ANLAND_FRAME_STALL_TIMEOUT_US)
++    return G_SOURCE_CONTINUE;
++
++  backend->stalled_frame_count++;
++  g_warning ("Anland frame stalled for %" G_GINT64_FORMAT " ms (count %u): the "
++             "consumer never acknowledged it; dropping the session so the "
++             "compositor can present again",
++             elapsed_us / 1000,
++             backend->stalled_frame_count);
++
++  invalidate_consumer (backend);
++  return G_SOURCE_CONTINUE;
++}
++
 +static void
 +schedule_reconnect (MetaBackendAnland *backend)
 +{
@@ -10707,6 +10760,7 @@ diff --git a/src/backends/anland/meta-backend-anland.c b/src/backends/anland/met
 +  MetaBackendAnland *backend = META_BACKEND_ANLAND (object);
 +
 +  g_clear_handle_id (&backend->reconnect_source_id, g_source_remove);
++  g_clear_handle_id (&backend->stall_guard_source_id, g_source_remove);
 +  if (backend->protocol_logger)
 +    {
 +      wl_protocol_logger_destroy (backend->protocol_logger);
@@ -10752,6 +10806,8 @@ diff --git a/src/backends/anland/meta-backend-anland.c b/src/backends/anland/met
 +  backend_anland->current_buffer = -1;
 +  backend_anland->constraint_watches =
 +    g_hash_table_new (g_direct_hash, g_direct_equal);
++  backend_anland->stall_guard_source_id =
++    g_timeout_add (ANLAND_FRAME_STALL_CHECK_MS, stall_guard_cb, backend_anland);
 +}
 +
 +gboolean
