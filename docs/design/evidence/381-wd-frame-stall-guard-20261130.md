@@ -40,35 +40,51 @@ readelf -h  →  Class: ELF64   Machine: AArch64
 改成指向 `.real` 的软链，搜索路径用 `rootfs/tmp/bfind`（各二进制软链）配合
 `COMPILER_PATH` / `LIBRARY_PATH` / `C_INCLUDE_PATH`。
 
-## 4 装机
+## 4 固化：随应用初始化装进 rootfs
+
+新库进入应用资产，由初始化按 sha256 校验后覆盖安装，不再靠手工拷贝：
 
 ```
-新库  rootfs/usr/lib/aarch64-linux-gnu/libmutter-14.so.0.0.0       md5 690bb3467b2e48a45f9e8a6e4ea62a1b
-旧库  rootfs/usr/lib/aarch64-linux-gnu/libmutter-14.so.0.0.0.bak-20261130   md5 b02ed8c2c90c3be3d9cdb555eac1bfee
+资产    app/src/main/assets/husk/mutter-wd/libmutter-14.so.0.0.0
+大小    3702008 字节
+sha256  c8b7e6ea265731cea183e9351af19dc23ceedeac563e4f2529d13772944a1453
+落点    rootfs/usr/lib/aarch64-linux-gnu/libmutter-14.so.0.0.0
+校验    HuskRuntime.kt 的 mutterWdLibs 期望值同步改成上面的 sha256
 ```
 
-重启会话后 `gnome-shell` 起在 20:35:12，日志无新增错误。
+**踩到的坑（重要）**：先手工把新库拷进 rootfs 跑了一轮，随后从应用里点「进入桌面」，
+初始化按旧资产的 sha256 又把旧库覆盖回去，那一轮等于白测。因此本文件第 5 节的数字
+是在**应用重新装机并跑过初始化之后**取的，取数前先核对了落地文件的 md5：
 
-## 5 验收：1080p60 连播 3 遍
+```
+20:47 前  rootfs/.../libmutter-14.so.0.0.0   md5 b02ed8c2c90c3be3d9cdb555eac1bfee  （旧）
+20:47 后  rootfs/.../libmutter-14.so.0.0.0   md5 690bb3467b2e48a45f9e8a6e4ea62a1b  （新）
+```
 
-测试片 `bbb.mp4`（1920×1080 60fps，10 秒），`gst-launch-1.0 playbin ... video-sink="videoconvert ! waylandsink"`。
+旧库另存 `libmutter-14.so.0.0.0.bak-20261130`。
+
+## 5 验收：1080p60 连播 3 遍（新库）
+
+测试片 `bbb.mp4`（1920×1080 60fps，10 秒），
+`gst-launch-1.0 playbin ... video-sink="videoconvert ! waylandsink"`。
 
 | 项 | 数据 |
 |---|---|
-| 第 1 遍 | `Execution ended after 0:00:10.0009`，退出码 0 |
-| 第 2 遍 | `Execution ended after 0:00:10.0011`，退出码 0 |
-| 第 3 遍 | 退出码 0 |
+| 第 1 遍 | `Execution ended after 0:00:10.0013`，退出码 0 |
+| 第 2 遍 | `Execution ended after 0:00:10.0014`，退出码 0 |
+| 第 3 遍 | `Execution ended after 0:00:10.0020`，退出码 0 |
 | 停摆告警 `Anland frame stalled` | 0 次 |
 | `clutter_frame_has_result` / `set_result` | 0 / 0 次 |
-| 会话日志 | 200 行，无新增错误 |
+| 会话日志 | 195 行，无新增错误 |
 
-采样截图 26 张，约 1.1 s 一张：正在播放的样本都是画面内容（3.45–3.53 MB），
-播放器窗口关掉之后的样本全部是壁纸基线（1.4958 MB，稳定不变），
-没有出现黑屏帧（纯黑 PNG 会远小于 1 MB，本轮未出现）。
+采样截图 24 张，约 1.9 s 一张：前 16 张是播放中的画面（3.45–3.54 MB，约 30 秒，
+正好覆盖三遍），播放器窗口关掉之后 8 张全部是壁纸基线（1.4966 MB，逐张一致）。
+没有黑屏帧（纯黑 PNG 会远小于 1 MB）。
 
 ## 6 未验证（NOT VERIFIED）
 
 - 停摆守卫的**触发路径**没有人为制造过：本轮 3 遍连播中一次都没停摆，
   所以「丢会话重连后继续出帧」只有代码路径，没有真机触发记录。
 - 高通机（OPPO PLE110）本轮未连，未在新库上跑过；改动与芯片无关，但按规矩记未验证。
-- 浏览器内播放（B 站一类）未验；本轮只验 `waylandsink` 本地播放。
+- 浏览器内播放（B 站一类）未验。本轮只把 Chrome 拉起来到 ToS 界面（Wayland + panvk 正常起窗），
+  页面没加载完就中止了，视频播放在浏览器这条链上没有数据。
