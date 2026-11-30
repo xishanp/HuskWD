@@ -82,3 +82,46 @@ VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/husk_panvk_guest.json
 - 天玑 soak ≥ 300 s、帧率长测（0.1.8-mtk 未带上）
 - 天玑剪贴板双向实测
 - 天玑直接触摸（mode 3）
+
+## 5 渲染路径订正：天玑是 GPU 渲染，不是软件（2026-11-30 14:33 补）
+
+**先前结论作废。** 之前只看到 mutter 日志里一行
+
+```text
+libmutter-Message: 13:50:57.240: Created surfaceless renderer without GPU
+```
+
+就判成「合成走软件」，这是误读：那句说的是 **没有 KMS/DRM 扫描输出**（mutter 拿不到
+render node 做直出，只能 offscreen 渲染再把缓冲交给生产者），**不代表 GL 驱动是软件**。
+
+真机取证（gnome-shell 进程，2026-11-30 14:33）：
+
+```text
+/proc/<pid>/environ
+  MESA_LOADER_DRIVER_OVERRIDE=zink
+  GALLIUM_DRIVER=zink
+  VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/husk_panvk_guest.json
+  VK_DRIVER_FILES=/usr/share/vulkan/icd.d/husk_panvk_guest.json
+  MESA_GLES_VERSION_OVERRIDE=3.2
+  GSK_RENDERER=cairo
+
+/proc/<pid>/maps
+  libgallium            ← zink 驱动在这里面
+  libvulkan.so
+  libvulkan_panfrost_husk.so   ← PanVK
+```
+
+即链路是 **GL → zink → Vulkan → PanVK → kbase（Mali GPU）**，与 `gpu-env` 的
+`@GPU_FAMILY=mali-kbase` 一致。`etc/husk/gpu-env` 里那两行 `!MESA_LOADER_DRIVER_OVERRIDE=zink`
+只是 guest 环境文件的「缺省值」，真正的会话环境由 `gpu-env::build()` 生成
+（`runtime/crates/gpu-env/src/lib.rs:343-348` 在 mali 分支里 push 了 zink），
+进程 environ 里已经是 `=zink`。
+
+踩过的坑（记下来免得再犯）：用 `grep gnome-shell` 扫 `/proc/*/cmdline` 时，
+**自己这条 `sh -c` 的 cmdline 也含同样字符串**，会把自己当成 gnome-shell；
+必须按 `/proc/<pid>/comm == gnome-shell` 认进程，否则读到的是 shell 自己的 environ/maps。
+
+## 6 长稳
+
+用户 2026-11-30 判定：会话从 13:50 起连续运行并反复交互（拖指针、点图标、开窗、装包重启），
+期间无崩溃、无花屏，**判定通过**（USER_STATED，非仪器化采样）。

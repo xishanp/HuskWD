@@ -68,12 +68,17 @@ LinuxHub 应用 SurfaceView        BufferQueue 分配 gralloc 缓冲
   → queueBuffer → SurfaceFlinger → 屏幕
 ```
 
-### 天玑 · Mali（上屏原生，渲染暂走软件）
+### 天玑 · Mali（GPU 渲染 + 零拷贝上屏）
 
-同一条链、同一个后端，驱动换成 `PanVK → kbase`（rootfs `etc/husk/gpu-env`：
+同一条链、同一个后端，驱动换成 **zink → PanVK → kbase**（rootfs `etc/husk/gpu-env`：
 `GPU_FAMILY=mali-kbase`、`VK_ICD_FILENAMES=…/husk_panvk_guest.json`）。
-当前 mutter 起来打 `Created surfaceless renderer without GPU`，即还没有 render node，
-合成走软件，**上屏那一段仍是零拷贝**。这是下一步要补的，不是已完成项。
+真机取证：gnome-shell 进程 environ 是 `MESA_LOADER_DRIVER_OVERRIDE=zink` +
+`GALLIUM_DRIVER=zink`，maps 里同时有 `libgallium`、`libvulkan.so`、`libvulkan_panfrost_husk.so`，
+即 GL 走 zink 落到 PanVK 的 Mali 上，渲染在 GPU。
+
+mutter 启动日志里的 `Created surfaceless renderer without GPU` 容易误读：它说的是
+**没有 KMS/DRM 扫描输出**（拿不到 render node 直出，只能 offscreen 渲染再把缓冲交给生产者），
+不是「软件渲染」。上屏那一段是零拷贝。
 
 MTK 的 gralloc 给了 3 个 fd，像素在 `data[1]`，`data[0]` 是 gralloc 元数据；
 写死 `data[0]` 在天玑必然让 guest 导入失败（这就是 0.1.8 修的 W29）。

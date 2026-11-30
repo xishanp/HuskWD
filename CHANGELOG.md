@@ -24,7 +24,12 @@
   （`GPU_FAMILY=mali-kbase`、`VK_ICD=husk_panvk_guest.json`）一致。
 - 证据：`docs/design/evidence/378-wd-mtk-first-frame-20261130.md`（首帧 + 帧率）、
   `docs/design/evidence/379-wd-mtk-xwayland-input-20261130.md`（XWD + 输入 + 探测）。
-- 仍未验（NOT VERIFIED）：天玑 soak ≥ 300 s、帧率长测、剪贴板双向实测、直接触摸 mode 3。
+- **渲染路径订正**：先前据 mutter 一行 `Created surfaceless renderer without GPU` 误判成软件合成。
+  实际 gnome-shell 进程 environ 是 `MESA_LOADER_DRIVER_OVERRIDE=zink` / `GALLIUM_DRIVER=zink`，
+  maps 里有 `libgallium` + `libvulkan_panfrost_husk.so`，即 zink → PanVK → kbase 的 GPU 路径；
+  那句日志指的是没有 KMS/DRM 扫描输出，不是软件渲染（证据 379 §5）。
+- **长稳**：用户 2026-11-30 判定通过（会话连续运行 + 反复交互无崩溃，证据 379 §6，USER_STATED）。
+- 仍未验（NOT VERIFIED）：剪贴板双向实测、直接触摸 mode 3、帧率长测。
 
 ## 0.1.7-qcom · 2026-11-29（Xwayland 接入 + 软键盘文本通道）
 
