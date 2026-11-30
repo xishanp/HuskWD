@@ -11,8 +11,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 const RTLD_NOW: c_int = 2;
 
 const AHARDWAREBUFFER_FORMAT_R8G8B8A8_UNORM: u32 = 1;
-const USAGE_CPU_READ_OFTEN: u64 = 1 << 1;
-const USAGE_CPU_WRITE_OFTEN: u64 = 1 << 5;
+// AHardwareBuffer 的 CPU 访问是「程度」字段，不是一个 bit：
+// CPU_READ_MASK = 0xF，OFTEN = 3；CPU_WRITE_MASK = 0xF0，OFTEN = 0x30。
+// 写成 1<<1 / 1<<5 会落到 RARELY，语义不对。
+const USAGE_CPU_READ_OFTEN: u64 = 3;
+const USAGE_CPU_WRITE_OFTEN: u64 = 3 << 4;
 const USAGE_GPU_SAMPLED_IMAGE: u64 = 1 << 8;
 const USAGE_GPU_FRAMEBUFFER: u64 = 1 << 9;
 
@@ -67,6 +70,54 @@ unsafe fn sym<T>(handle: *mut c_void, name: &[u8]) -> Option<T> {
 extern "C" {
     fn dlopen(filename: *const c_char, flag: c_int) -> *mut c_void;
     fn dlsym(handle: *mut c_void, symbol: *const c_char) -> *mut c_void;
+    fn readlink(path: *const c_char, buf: *mut c_char, bufsiz: usize) -> isize;
+}
+
+/// `native_handle_t` 里这个 fd 是不是像素 dma-buf。
+///
+/// MTK 的 gralloc 给 3 个 fd：`data[0]` 是 `anon_inode:gralloc_extra`（size 0），
+/// `data[1]` 才是 `/dmabuf:`。高通的 gralloc 只给 1 个 fd。写死下标在两平台上
+/// 不能同时成立，所以按 readlink 认，取不到再退回 `data[1]`、再退回 `data[0]`。
+/// 上游 `Mali_Termux-WSI` 的 `libgbm_ahb.c: gbm_bo_get_fd` 用的是同一判据。
+unsafe fn is_pixel_dmabuf(fd: c_int) -> bool {
+    let s = format!("/proc/self/fd/{}", fd);
+    let b = s.as_bytes();
+    let mut path = [0u8; 64];
+    if b.len() >= path.len() {
+        return false;
+    }
+    path[..b.len()].copy_from_slice(b);
+    let mut link = [0u8; 256];
+    let n = readlink(
+        path.as_ptr() as *const c_char,
+        link.as_mut_ptr() as *mut c_char,
+        link.len() - 1,
+    );
+    if n <= 0 {
+        return false;
+    }
+    link[..n as usize].starts_with(b"/dmabuf")
+}
+
+/// 从 `native_handle_t` 里挑出像素 dma-buf 的 fd。返回原始 fd，不做 dup。
+unsafe fn pixel_fd(native: *const c_int) -> c_int {
+    let num_fds = *native.add(1);
+    if num_fds < 1 {
+        return -1;
+    }
+    for i in 0..num_fds {
+        let fd = *native.add(3 + i as isize);
+        if fd >= 0 && is_pixel_dmabuf(fd) {
+            return fd;
+        }
+    }
+    if num_fds > 1 {
+        let fd = *native.add(4);
+        if fd >= 0 {
+            return fd;
+        }
+    }
+    *native.add(3)
 }
 
 impl Api {
@@ -140,8 +191,9 @@ impl Presenter {
                 break;
             }
             // native_handle_t: { int version; int numFds; int numInts; int data[]; }
-            let (num_fds, fd) = unsafe { (*native, *native.add(3)) };
-            if num_fds < 1 || fd < 0 {
+            // 像素 fd 按 readlink 认，不能写死 data[0]：MTK 把 gralloc 元数据放 data[0]。
+            let fd = unsafe { pixel_fd(native) };
+            if fd < 0 {
                 unsafe { (api.release)(raw) };
                 break;
             }

@@ -17,13 +17,14 @@
 | 鼠标（绝对+相对+多键+滚轮） | 真机手测 |
 | 键盘（scanCode 通道） | 真机手测 |
 | 直接触摸 = 上游纯触摸语义 | `W22`：DOWN/UP/MOVE/CANCEL + 每事件 `TOUCH_FRAME` |
-| 横屏左边缘脏块消失 | `TU_DEBUG=sysmem`（Husk `H67`，按芯片补丁下发） |
+| 横屏左边缘脏块消失 | `TU_DEBUG=sysmem`（Husk `H67`，按芯片补丁下发）；天玑上未复现 |
+| 天玑（MT6893 / Mali-G77）桌面 + 输入 + XWD | evidence 378 / 379：60.69 fps、点击/双击/右键、`xterm` 上屏 |
 
 ## 3 · NOT VERIFIED
 
-- 双指/三指上滑 → 显示应用（已实现，未验收，`W23`）
-- 帧率/延迟、fence（当前同步回退）、soak ≥300 s
-- 天玑端：零
+- 帧率长测、fence 压测（高通侧 60.69 fps 短测通过；长测未做）
+- soak ≥ 300 s（两条线都没做）
+- 天玑端：剪贴板双向、直接触摸 mode 3（证据 379 §4）
 
 ## 4 · UNKNOWN
 

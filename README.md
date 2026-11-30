@@ -47,7 +47,10 @@
 之间那条链提供独立、可单测、可审计的源码仓库：**协议 + 中转 daemon + guest 生产者补丁 + 宿主侧上屏参考实现 + 输入通道语义**。
 
 高通端（Adreno + KGSL + Turnip / zink）已在 OPPO PLE110 真机跑通并验收：进桌面、dock、顶栏、应用窗口、
-鼠标、键盘、直接触摸。天玑端（Mali + PanVK + kbase）为零，同一套协议换 GPU profile 开始。
+鼠标、键盘、直接触摸。
+天玑端（Mali + PanVK + kbase）在 RMX3357 / MT6893 / Mali-G77 真机跑通并验收：进桌面、60.69 fps、
+指针与点击、`Xwayland :0` 接 X11 应用（`xterm` 上屏）。两条线共用同一套协议、同一个 mutter 后端，
+只差 GPU profile（`gpu-env`）与客人侧 Vulkan 驱动。
 
 ## 发布形态
 
@@ -55,8 +58,8 @@
 
 | 产物 | SoC / 驱动链 | 状态 |
 |---|---|---|
-| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | **当前唯一在发**（`0.1.7-qcom`） |
-| `HuskWD-<ver>-mtk` | 天玑：Mali + PanVK + kbase | 尚未开始 |
+| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | 已发（`0.1.7-qcom`，本版未动） |
+| `HuskWD-<ver>-mtk` | 天玑：Mali + PanVK + kbase | 已发（`0.1.8-mtk`，可用；长稳未测） |
 
 两条线共用同一套协议与 daemon，只差 GPU profile 与驱动侧补丁。
 

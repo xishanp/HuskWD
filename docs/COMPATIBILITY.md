@@ -4,7 +4,8 @@
 |---|---|---|---|
 | OPPO PLE110（Android 16） | 骁龙 Adreno 825 | zink + Turnip（KGSL，源码构建） | ✅ 端到端跑通（evidence 374） |
 | 其它 Adreno（KGSL） | Adreno 6xx/7xx | zink + Turnip | ❓ 未验 |
-| Mali（PanVK） | 天玑 / Exynos | zink + PanVK | ❓ 未验（Husk 侧走另一条线） |
+| RMX3357 / MT6893 / Mali-G77 | 天玑 | PanVK（kbase），zink 未启用 | ✅ 端到端跑通（evidence 378 / 379） |
+| 其它 Mali（PanVK） | 天玑 / Exynos | PanVK（kbase） | ❓ 未验 |
 | x86_64 / 桌面 Linux | — | — | ⬜ 不在目标内（协议本身与架构无关，但没验） |
 
 ## 软件版本（实测组合）

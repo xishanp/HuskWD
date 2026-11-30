@@ -1,5 +1,31 @@
 # 变更记录
 
+## 0.1.8-mtk · 2026-11-30（天玑 WD 桌面打通：首帧 + XWD + 输入）
+
+天玑（MediaTek / Mali）第一次出可用桌面。高通那侧这条线上没有改动，0.1.7-qcom 的产物照旧可用。
+
+- **W29 天玑首帧上不去**。根因不在 GPU，不在驱动，在 fd 取错：MTK gralloc 的
+  `native_handle_t` 是 `numFds=3 numInts=76`，`data[0]` 是 `anon_inode:gralloc_extra`（size 0），
+  像素 dma-buf 在 `data[1]`。两处写死 `handle->data[0]` 的代码（收集、呈现）拿 size 0 的 fd，
+  guest 导入必然 `KBASE_IOCTL_MEM_IMPORT failed: Cannot allocate memory`。高通只有 1 个 fd，
+  所以同一行在原平台一直是对的。
+  修法：新增 `pick_pixel_fd()`，按 `/proc/self/fd/N` 的 readlink 认 `/dmabuf` 前缀，
+  认不到退 `data[1]`、再退 `data[0]`；`host/wd/present.rs` 同步（`pixel_fd()`）。
+  真机：首帧到达、`KBASE_IOCTL_MEM_IMPORT failed` 0 条、`doro-gnome-shell.log` 里
+  `runtime check failed` 0 条（高通那边是 34863）。
+- **XWD 在天玑可用**。同一个 `libld.so`、同一份 mutter，`Xwayland :0` 起来并且 accept 正常，
+  `xdpyinfo` 接到 `X.Org 23.2.6`，`xterm` 窗口直接出现在 WD 桌面并能交互。
+  不需要为天玑再加补丁；高通 0.1.7 的 `accept→accept4` 修复是 Husk 侧改动，两边共用。
+- **输入真机验收**：指针可达 x≈2399（右边缘），点击 / 双击 / 右键在左 dock、顶部时钟、
+  右上状态区、左右桌面图标上都成立。横屏左边缘脏块在天玑上**没有复现**。
+- **帧率**：`dumpsys SurfaceFlinger --latency` 两次采样都是 60.69 fps（frames=126 / span=2.076 s）。
+- **设置页图形路线**：探测到 `ro.hardware.vulkan=mali` + `/dev/mali0` + PanVK ICD，
+  判定 PANVK，页面显示「Mali · PanVK / Zink → PanVK → kbase」，与 rootfs `gpu-env`
+  （`GPU_FAMILY=mali-kbase`、`VK_ICD=husk_panvk_guest.json`）一致。
+- 证据：`docs/design/evidence/378-wd-mtk-first-frame-20261130.md`（首帧 + 帧率）、
+  `docs/design/evidence/379-wd-mtk-xwayland-input-20261130.md`（XWD + 输入 + 探测）。
+- 仍未验（NOT VERIFIED）：天玑 soak ≥ 300 s、帧率长测、剪贴板双向实测、直接触摸 mode 3。
+
 ## 0.1.7-qcom · 2026-11-29（Xwayland 接入 + 软键盘文本通道）
 
 - **W27 Xwayland 起不来**。根因不在 WD、不在 mutter：aarch64 上 `accept(2)` 存在，但 Android 对本应用的
