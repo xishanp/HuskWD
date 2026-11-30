@@ -10,9 +10,9 @@
   <img alt="Runtime: HuskWD" src="https://img.shields.io/badge/runtime-HuskWD-111827?style=flat-square">
   <img alt="Display: Wayland (WD)" src="https://img.shields.io/badge/display-Wayland%20WD-1F6FEB?style=flat-square">
   <img alt="GNOME 46 / mutter 46.2" src="https://img.shields.io/badge/mutter-46.2-4A86CF?style=flat-square&logo=gnome&logoColor=white">
-  <img alt="Turnip + PanVK / Zink" src="https://img.shields.io/badge/GPU-Turnip%20%2B%20PanVK%20%2F%20Zink-7C3AED?style=flat-square">
+  <img alt="Turnip + PanVK" src="https://img.shields.io/badge/GPU-Turnip%20%2B%20PanVK-7C3AED?style=flat-square">
   <img alt="Android ARM64" src="https://img.shields.io/badge/Platform-Android%20ARM64-3DDC84?style=flat-square&logo=android&logoColor=white">
-  <img alt="Version 0.1.7-qcom" src="https://img.shields.io/badge/version-0.1.7--qcom-0F766E?style=flat-square">
+  <img alt="Version 0.1.8" src="https://img.shields.io/badge/version-0.1.8-0F766E?style=flat-square">
   <img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-B91C1C?style=flat-square">
 </p>
 
@@ -30,6 +30,7 @@
 ## 目录
 
 - [概览](#概览)
+- [两条链逐层拆开](#两条链逐层拆开)
 - [发布形态](#发布形态)
 - [产物里有什么](#产物里有什么)
 - [仓库地图](#仓库地图)
@@ -51,6 +52,31 @@
 天玑端（Mali + PanVK + kbase）在 RMX3357 / MT6893 / Mali-G77 真机跑通并验收：进桌面、60.69 fps、
 指针与点击、`Xwayland :0` 接 X11 应用（`xterm` 上屏）。两条线共用同一套协议、同一个 mutter 后端，
 只差 GPU profile（`gpu-env`）与客人侧 Vulkan 驱动。
+
+## 两条链逐层拆开
+
+协议、中转 daemon、mutter 后端、宿主上屏代码**两个 SoC 共用同一份**。差别只在驱动与 gralloc 惯例。
+
+### 高通 · Adreno（GPU 渲染 + 零拷贝上屏）
+
+```text
+LinuxHub 应用 SurfaceView        BufferQueue 分配 gralloc 缓冲
+  → dma-buf fd 交给 guest        只传 fd，不传像素
+  → WD producer 包成 EGLSurface
+  → mutter / Clutter 渲染        zink → Turnip → KGSL（GPU）
+  → fence 回传                    宿主知道这帧画完了
+  → queueBuffer → SurfaceFlinger → 屏幕
+```
+
+### 天玑 · Mali（上屏原生，渲染暂走软件）
+
+同一条链、同一个后端，驱动换成 `PanVK → kbase`（rootfs `etc/husk/gpu-env`：
+`GPU_FAMILY=mali-kbase`、`VK_ICD_FILENAMES=…/husk_panvk_guest.json`）。
+当前 mutter 起来打 `Created surfaceless renderer without GPU`，即还没有 render node，
+合成走软件，**上屏那一段仍是零拷贝**。这是下一步要补的，不是已完成项。
+
+MTK 的 gralloc 给了 3 个 fd，像素在 `data[1]`，`data[0]` 是 gralloc 元数据；
+写死 `data[0]` 在天玑必然让 guest 导入失败（这就是 0.1.8 修的 W29）。
 
 ## 发布形态
 
