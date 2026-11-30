@@ -3,11 +3,16 @@
 > 与 Husk 的 `ROADMAP.md` 同一套写法：只写「现在到哪、下一步做什么、卡在哪」。
 > 缺陷记账在 [`LEDGER.md`](LEDGER.md) 与 [`docs/design/wd-defect-ledger.md`](docs/design/wd-defect-ledger.md)。
 
-## 1 · 一句话状态（2026-11-29）
+## 1 · 一句话状态（2026-11-30）
 
-**高通端（Adreno + KGSL + Turnip / zink）的 WD 桌面已经完整可用并真机验收**：进桌面、dock、顶栏、
-应用窗口、鼠标、键盘、直接触摸（点/划/滚动）、设置页全部跑通；横屏左边缘脏块由驱动侧 `H67` 处置。
-天玑端（Mali + PanVK + kbase）为**零**，同一套协议/daemon 换 GPU profile 即可开始。
+**两条链都完整可用并真机验收。**
+
+- 高通（OPPO PLE110 / Adreno 825 / KGSL）：进桌面、dock、顶栏、应用窗口、鼠标、触摸板手势、
+  键盘、软键盘 IME 文本、直接触摸、双指三指手势、设置页全部跑通；横屏左边缘脏块由驱动侧 `H67` 处置。
+- 天玑（RMX3357 / MT6893 / Mali-G77 MC9）：进桌面、60.69 fps、指针与点击双击右键、`Xwayland :0`
+  接 X11 应用、剪贴板双向、连续运行 ≥30 分钟无崩溃。
+
+两条链共用同一套协议、同一个 daemon、同一份 mutter 后端，差别只在 `gpu-env` 与客人侧 Vulkan 驱动。
 
 ## 2 · 发布形态
 
@@ -15,15 +20,20 @@
 
 | 产物 | SoC / 驱动链 | 状态 |
 |---|---|---|
-| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | **当前唯一在发**（`0.1.7-qcom`） |
+| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | 0.1.8 已发布并验收 |
 | `HuskWD-<ver>-mtk` | 天玑：Mali + PanVK + kbase | 0.1.8 已发布并验收 |
 
-## 3 · 下一步（按依赖顺序）
+## 3 · 下一步（增强项，按收益排序）
 
-1. 初始化自检落地验证（App 侧 `doro_freeze_desktop`：关 Tiling Assistant + 落环境快照）。
-2. 双指/三指上滑 → 显示应用（`W23`）真机验收。
-3. 帧率/延迟、fence、soak（≥300 s）、两条 GPU 链互不影响。
-4. 天玑线开张：换 GPU profile + PanVK/kbase 驱动侧补丁。
+功能面已经收口，下面都是质量与性能，不影响当前可用性。
+
+1. **上游快照健壮性**：`recv_fds()` 改成循环补读并校验 `MSG_CTRUNC`，`refresh_done()`
+   补 `cmsg_level` 校验。复核结论与影响面见 [`docs/design/wd-upstream-limits.md`](docs/design/wd-upstream-limits.md)。
+   要改就得动 vendored 快照，会破 `make check` 的字节级门禁，故单独立项。
+2. **fence 异步化**：当前是同步回退，等 fence 再上屏；功能与帧率已达标，异步化换的是延迟。
+3. **指针加速曲线**：现在是线性相对位移 × 速度系数，曲线属手感。
+4. **端到端门禁脚本化**：`make check` 只做静态审计，端到端仍靠人工 adb。
+5. **更多 SoC 与大页宽**：跨 SoC 是设计能力，不是当前目标。
 
 ## 4 · 明确不做
 

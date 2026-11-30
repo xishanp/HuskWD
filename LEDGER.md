@@ -126,6 +126,13 @@ W1–W17 见下表；W18–W30 见 `docs/design/wd-defect-ledger.md`。**30 条�
 | 37 | 目标内两种 SoC（Adreno / Mali）跑 WD | ✅ | 两条链真机验收（evidence 374 / 378） |
 | 38 | 16K / 64K 页、其它 SoC | 📌 | 不在当前目标内 |
 
+## 8b · 上游快照的已知限制
+
+vendored Anland 快照（pin `c1f3916`）有三处健壮性缺口：`recv_fds()` 单次 `recvmsg`、
+未判 `MSG_CTRUNC`、`refresh_done()` 未判 `cmsg_level`。三条都不会导致错位解析或内存越界
+（短读处已有长度判定直接断连），修它们要改动快照并破字节级门禁，故列为上游项。
+复核过程与逐条结论见 [`docs/design/wd-upstream-limits.md`](docs/design/wd-upstream-limits.md)。
+
 ## 9 · 明确不做（📌 永不勾）
 
 - 不在本仓库放 Husk 运行时源码（运行时是 Apache-2.0，本仓库 GPL-3.0）。
