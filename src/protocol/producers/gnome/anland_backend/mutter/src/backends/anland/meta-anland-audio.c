@@ -456,7 +456,10 @@ build_pw (MetaAnlandAudio *audio)
 {
   audio->core = pw_context_connect (audio->context, NULL, 0);
   if (!audio->core)
-    return -1;
+    {
+      g_message ("Anland audio: pw_context_connect failed");
+      return -1;
+    }
 
   pw_core_add_listener (audio->core, &audio->core_listener, &core_events, audio);
 
@@ -474,7 +477,10 @@ build_pw (MetaAnlandAudio *audio)
                        "session.suspend-timeout-seconds", "0",
                        NULL));
   if (!audio->capture)
-    return -1;
+    {
+      g_message ("Anland audio: pw_stream_new(anland-speaker) failed");
+      return -1;
+    }
 
   pw_stream_add_listener (audio->capture, &audio->capture_listener,
                           &capture_events, audio);
@@ -489,7 +495,10 @@ build_pw (MetaAnlandAudio *audio)
                        PW_KEY_PRIORITY_DRIVER, "1010",
                        NULL));
   if (!audio->source)
-    return -1;
+    {
+      g_message ("Anland audio: pw_stream_new(anland-mic) failed");
+      return -1;
+    }
 
   pw_stream_add_listener (audio->source, &audio->source_listener,
                           &source_events, audio);
@@ -498,7 +507,10 @@ build_pw (MetaAnlandAudio *audio)
                       audio->play_channels, audio->play_quantum) < 0 ||
       connect_stream (audio->source, PW_DIRECTION_OUTPUT, audio->cap_rate,
                       audio->cap_channels, audio->cap_quantum) < 0)
-    return -1;
+    {
+      g_message ("Anland audio: pw_stream_connect failed");
+      return -1;
+    }
 
   return 0;
 }
@@ -576,6 +588,7 @@ meta_anland_audio_new (void)
 {
   MetaAnlandAudio *audio;
 
+  g_message ("Anland audio: engine init");
   pw_init (NULL, NULL);
 
   audio = g_new0 (MetaAnlandAudio, 1);

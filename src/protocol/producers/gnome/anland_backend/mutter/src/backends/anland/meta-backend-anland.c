@@ -7,6 +7,7 @@
 #include <glib/gstdio.h>
 
 #include "backends/anland/meta-anland-clipboard.h"
+#include "backends/anland/meta-anland-audio.h"
 #include "backends/anland/meta-anland-input.h"
 #include "backends/anland/libdisplay_producer/anland_de_backend.h"
 #include "backends/anland/libdisplay_producer/anland_hdr.h"
@@ -88,6 +89,10 @@ struct _MetaBackendAnland
   guint reconnect_source_id;
   MetaAnlandInput *input;
   MetaAnlandClipboard *clipboard;
+  /* 桌面音频引擎：把默认 sink 的 monitor 采下来写进会话的 audio socket。
+   * 引擎随后端存活，与 consumer 是否连上无关，这样 PipeWire 里的虚拟扬声器
+   * （anland-speaker）不会因为一次断连就消失。 */
+  MetaAnlandAudio *audio;
   struct wl_protocol_logger *protocol_logger;
   GHashTable *constraint_watches;
   guint active_constraints;
@@ -347,6 +352,10 @@ on_context_started (MetaContext        *context,
   backend->clipboard = meta_anland_clipboard_new (META_BACKEND (backend));
   if (!backend->clipboard)
     g_warning ("Failed to initialize Anland clipboard bridge");
+
+  backend->audio = meta_anland_audio_new ();
+  if (!backend->audio)
+    g_warning ("Failed to initialize Anland audio bridge");
 
   if (compositor && !backend->protocol_logger)
     backend->protocol_logger = wl_display_add_protocol_logger (
@@ -843,6 +852,11 @@ complete_pending_frame (MetaBackendAnland *backend)
 static void
 deactivate_consumer (MetaBackendAnland *backend)
 {
+  /* Detach (not destroy) the audio engine: it keeps the virtual sink/source
+   * online and just drops/silences PCM until the next consumer connects. */
+  if (backend->audio)
+    meta_anland_audio_set_fd (backend->audio, -1);
+
   if (backend->clipboard)
     meta_anland_clipboard_set_device (backend->clipboard, NULL);
 
@@ -1554,6 +1568,11 @@ activate_consumer (MetaBackendAnland *backend)
   backend->consumer_active = TRUE;
   if (backend->clipboard)
     meta_anland_clipboard_set_device (backend->clipboard, backend->device);
+  /* Point the audio engine at this session's audio socketpair end. get_audio_fd()
+   * reports -1 while the producer is in fallback, and that is exactly the
+   * "detached" state the engine already handles. */
+  if (backend->audio)
+    meta_anland_audio_set_fd (backend->audio, anland_device_audio_fd (backend->device));
   backend->current_buffer = -1;
   backend->pending_commit_id = 0;
   /* This backend now serves the session whose buffers it just imported, so it
@@ -1817,6 +1836,7 @@ meta_backend_anland_dispose (GObject *object)
   g_clear_pointer (&backend->constraint_watches, g_hash_table_unref);
   clear_device (backend);
   uninhibit_frame_clock (backend);
+  g_clear_pointer (&backend->audio, meta_anland_audio_free);
   g_clear_pointer (&backend->clipboard, meta_anland_clipboard_free);
   g_clear_pointer (&backend->input, meta_anland_input_free);
   g_clear_object (&backend->placeholder_framebuffer);
