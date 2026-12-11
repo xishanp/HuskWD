@@ -3,9 +3,17 @@
 # build.sh — rebuild KWin 6.6 with the HuskWD anland backend.
 #
 # Run this INSIDE the Ubuntu 26.04 container. It fetches the distro KWin source,
-# copies the backend overlay in, applies the two-hunk integration patch and
-# produces unsigned .debs. It never touches DRM: the backend talks to
-# anland_de_backend (HuskWD's presentation chain) instead of /dev/dri.
+# copies the backend overlay in, applies the two-hunk integration patch, then
+# builds with CMake and installs into the container.
+#
+# It deliberately does NOT use dpkg-buildpackage: dpkg 1.23 on a glibc 2.43
+# tree under the Husk shim currently dies in the forked dpkg-split child with
+# "cannot canonicalize pathname : File name too long" (see LEDGER §67), and
+# packaging is not needed to verify the backend. Set USE_DPKG=1 to try the
+# distro packaging path instead.
+#
+# It never touches DRM: the backend talks to anland_de_backend (HuskWD's
+# presentation chain) instead of /dev/dri.
 #
 # Override the patch with KWIN_PATCH=... if needed.
 #
@@ -59,20 +67,39 @@ cp -aL "$OVERLAY" "$TREE/src/backends/anland" || die "overlay copy failed"
 log "Applying integration patch"
 ( cd "$TREE" && patch -p1 --forward < "$PATCH" ) || die "kwin.patch failed"
 
-log "Installing build dependencies"
-$SUDO apt-get build-dep -y kwin || warn "build-dep had issues; continuing"
+if [ "${USE_DPKG:-0}" = "1" ]; then
+    log "Installing build dependencies (dpkg path)"
+    $SUDO apt-get build-dep -y kwin || warn "build-dep had issues; continuing"
+
+    log "Building kwin with dpkg-buildpackage"
+    ( cd "$TREE" && DEB_BUILD_OPTIONS="nocheck parallel=$JOBS" \
+        dpkg-buildpackage -b -uc -us -d ) || die "dpkg-buildpackage failed"
+
+    DEBS="$(find "$WORKDIR" -maxdepth 1 -name 'kwin*.deb' -newer "$TREE/debian/changelog" 2>/dev/null)"
+    printf '%s\n' "$DEBS"
+    if [ "${ANLAND_INSTALL:-0}" = "1" ]; then
+        log "Installing built kwin .debs"
+        # shellcheck disable=SC2086
+        $SUDO dpkg -i $DEBS || die "dpkg -i failed"
+    fi
+    exit 0
+fi
+
+log "Configuring kwin with CMake"
+BUILDDIR="$TREE/build-anland"
+cmake -S "$TREE" -B "$BUILDDIR" -G Ninja \
+    -DCMAKE_BUILD_TYPE=Release \
+    -DCMAKE_INSTALL_PREFIX=/usr \
+    -DKDE_INSTALL_USE_QT_SYS_PATHS=ON \
+    -DBUILD_TESTING=OFF || die "cmake configure failed"
 
 log "Building kwin"
-( cd "$TREE" && DEB_BUILD_OPTIONS="nocheck parallel=$JOBS" \
-    dpkg-buildpackage -b -uc -us -d ) || die "dpkg-buildpackage failed"
+cmake --build "$BUILDDIR" --parallel "$JOBS" --target kwin_wayland \
+    || die "cmake build failed"
 
-DEBS="$(find "$WORKDIR" -maxdepth 1 -name 'kwin*.deb' -newer "$TREE/debian/changelog" 2>/dev/null)"
-printf '%s\n' "$DEBS"
-
+log "Install target (ANLAND_INSTALL=${ANLAND_INSTALL:-0})"
 if [ "${ANLAND_INSTALL:-0}" = "1" ]; then
-    log "Installing built kwin .debs"
-    # shellcheck disable=SC2086
-    $SUDO dpkg -i $DEBS || die "dpkg -i failed"
+    $SUDO cmake --install "$BUILDDIR" || die "cmake install failed"
 else
-    log "Build only: not installing (set ANLAND_INSTALL=1 to install)"
+    log "Build only: binary at $BUILDDIR/bin/kwin_wayland"
 fi
