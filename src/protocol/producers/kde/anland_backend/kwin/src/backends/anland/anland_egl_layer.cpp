@@ -22,27 +22,10 @@
 extern "C" {
 #include <anland_de_backend.h>
 #include <anland_device.h>
-#include <drm_fourcc.h>
 }
 
 namespace KWin
 {
-
-static uint32_t drmFormatFor(uint32_t halFormat)
-{
-    switch (halFormat) {
-    case 1:
-        return DRM_FORMAT_ABGR8888;
-    case 2:
-        return DRM_FORMAT_XBGR8888;
-    case 5:
-        return DRM_FORMAT_ARGB8888;
-    case 43:
-        return DRM_FORMAT_ABGR2101010;
-    default:
-        return 0;
-    }
-}
 
 AnlandEglLayer::AnlandEglLayer(BackendOutput *output, AnlandEglBackend *backend)
     : OutputLayer(output, OutputLayerType::Primary)
@@ -65,12 +48,11 @@ bool AnlandEglLayer::importTarget(uint32_t index)
 
     anland_device_fb_t fb = {};
     fb.fd = -1;
-    if (anland_device_get_fb(device, static_cast<int>(index), &fb) < 0) {
+    if (anland_device_get_drm_fb(device, static_cast<int>(index), &fb) < 0) {
         return false;
     }
 
-    const uint32_t format = drmFormatFor(fb.format);
-    if (format == 0 || fb.width == 0 || fb.height == 0) {
+    if (fb.format == 0 || fb.width == 0 || fb.height == 0) {
         if (fb.fd >= 0) {
             ::close(fb.fd);
         }
@@ -81,7 +63,7 @@ bool AnlandEglLayer::importTarget(uint32_t index)
     attributes.planeCount = 1;
     attributes.width = static_cast<int>(fb.width);
     attributes.height = static_cast<int>(fb.height);
-    attributes.format = format;
+    attributes.format = fb.format;
     attributes.modifier = fb.modifier;
     attributes.fd[0] = FileDescriptor(fb.fd);
     attributes.pitch[0] = fb.stride;
