@@ -17,6 +17,7 @@
 #include "opengl/glutils.h"
 
 #include <epoxy/gl.h>
+#include <unistd.h>
 
 extern "C" {
 #include <anland_de_backend.h>

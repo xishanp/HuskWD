@@ -71,7 +71,7 @@ void AnlandEglBackend::init()
         setFailed(QStringLiteral("Could not initialize rendering context"));
         return;
     }
-    if (checkGLError(QStringLiteral("Init"))) {
+    if (checkGLError("Init")) {
         setFailed(QStringLiteral("Error during init of AnlandEglBackend"));
         return;
     }
