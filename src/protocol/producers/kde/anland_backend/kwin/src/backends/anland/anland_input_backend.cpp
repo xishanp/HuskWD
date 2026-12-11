@@ -1,0 +1,203 @@
+/*
+    KWin - anland backend
+    SPDX-License-Identifier: GPL-2.0-or-later
+*/
+#include "anland_input_backend.h"
+#include "anland_backend.h"
+#include "anland_output.h"
+
+extern "C" {
+#include <anland_de_backend.h>
+#include <anland_device.h>
+}
+
+#include <cmath>
+
+namespace KWin
+{
+
+AnlandInputDevice::AnlandInputDevice(QObject *parent)
+    : InputDevice(parent)
+{
+}
+
+QString AnlandInputDevice::name() const
+{
+    return QStringLiteral("HuskWD Anland virtual input");
+}
+
+bool AnlandInputDevice::isEnabled() const
+{
+    return m_enabled;
+}
+
+void AnlandInputDevice::setEnabled(bool enabled)
+{
+    m_enabled = enabled;
+}
+
+bool AnlandInputDevice::isKeyboard() const
+{
+    return true;
+}
+
+bool AnlandInputDevice::isPointer() const
+{
+    return true;
+}
+
+bool AnlandInputDevice::isTouchpad() const
+{
+    return false;
+}
+
+bool AnlandInputDevice::isTouch() const
+{
+    return true;
+}
+
+bool AnlandInputDevice::isTabletTool() const
+{
+    return false;
+}
+
+bool AnlandInputDevice::isTabletPad() const
+{
+    return false;
+}
+
+bool AnlandInputDevice::isTabletModeSwitch() const
+{
+    return false;
+}
+
+bool AnlandInputDevice::isLidSwitch() const
+{
+    return false;
+}
+
+AnlandInputBackend::AnlandInputBackend(AnlandBackend *backend, QObject *parent)
+    : InputBackend(parent)
+    , m_backend(backend)
+{
+    m_pollTimer.setTimerType(Qt::PreciseTimer);
+    m_pollTimer.setInterval(4);
+    connect(&m_pollTimer, &QTimer::timeout, this, &AnlandInputBackend::poll);
+}
+
+void AnlandInputBackend::initialize()
+{
+    m_device = new AnlandInputDevice(this);
+    m_clock.start();
+    Q_EMIT deviceAdded(m_device);
+    m_pollTimer.start();
+}
+
+std::chrono::microseconds AnlandInputBackend::timestamp() const
+{
+    return std::chrono::microseconds(m_clock.nsecsElapsed() / 1000);
+}
+
+void AnlandInputBackend::poll()
+{
+    anland_device *device = anland_de_backend_device(m_backend->present());
+    if (!device) {
+        return;
+    }
+
+    // Drain a bounded batch so a burst cannot monopolize KWin's main loop.
+    for (int i = 0; i < 128; ++i) {
+        anland_device_input event = {};
+        const int result = anland_device_poll_input(device, &event, 0);
+        if (result <= 0) {
+            break;
+        }
+        dispatch(event);
+    }
+}
+
+void AnlandInputBackend::dispatch(const anland_device_input &event)
+{
+    if (!m_device || !m_device->isEnabled()) {
+        return;
+    }
+
+    const auto time = timestamp();
+    switch (event.type) {
+    case ANLAND_DEVICE_IN_KEY:
+        if (event.key.action == ANLAND_DEVICE_ACTION_DOWN) {
+            const quint32 key = static_cast<quint32>(event.key.keycode);
+            if (!m_pressedKeys.contains(key)) {
+                m_pressedKeys.insert(key);
+                Q_EMIT m_device->keyChanged(key, KeyboardKeyState::Pressed, time, m_device);
+            }
+        } else if (event.key.action == ANLAND_DEVICE_ACTION_UP) {
+            const quint32 key = static_cast<quint32>(event.key.keycode);
+            if (m_pressedKeys.remove(key)) {
+                Q_EMIT m_device->keyChanged(key, KeyboardKeyState::Released, time, m_device);
+            }
+        }
+        break;
+    case ANLAND_DEVICE_IN_PTR_MOTION:
+        if (std::isfinite(event.pointer_motion.x) && std::isfinite(event.pointer_motion.y)) {
+            Q_EMIT m_device->pointerMotionAbsolute(
+                QPointF(event.pointer_motion.x, event.pointer_motion.y), time, m_device);
+        } else if (std::isfinite(event.pointer_motion.dx) && std::isfinite(event.pointer_motion.dy)) {
+            const QPointF delta(event.pointer_motion.dx, event.pointer_motion.dy);
+            Q_EMIT m_device->pointerMotion(delta, delta, time, m_device);
+        }
+        Q_EMIT m_device->pointerFrame(m_device);
+        break;
+    case ANLAND_DEVICE_IN_PTR_BUTTON: {
+        const quint32 button = event.pointer_button.button;
+        if (event.pointer_button.pressed) {
+            if (!m_pressedButtons.contains(button)) {
+                m_pressedButtons.insert(button);
+                Q_EMIT m_device->pointerButtonChanged(button, PointerButtonState::Pressed, time, m_device);
+            }
+        } else if (m_pressedButtons.remove(button)) {
+            Q_EMIT m_device->pointerButtonChanged(button, PointerButtonState::Released, time, m_device);
+        }
+        Q_EMIT m_device->pointerFrame(m_device);
+        break;
+    }
+    case ANLAND_DEVICE_IN_PTR_AXIS: {
+        const PointerAxis axis = event.pointer_axis.axis == 1 ? PointerAxis::Horizontal : PointerAxis::Vertical;
+        Q_EMIT m_device->pointerAxisChanged(axis, event.pointer_axis.value,
+            event.pointer_axis.discrete, PointerAxisSource::Continuous, false, time, m_device);
+        Q_EMIT m_device->pointerFrame(m_device);
+        break;
+    }
+    case ANLAND_DEVICE_IN_TOUCH: {
+        const qint32 id = event.touch.pointer_id;
+        const QPointF position(event.touch.x, event.touch.y);
+        if (event.touch.action == ANLAND_DEVICE_ACTION_DOWN) {
+            if (!m_activeTouches.contains(id)) {
+                m_activeTouches.insert(id);
+                Q_EMIT m_device->touchDown(id, position, time, m_device);
+            }
+        } else if (event.touch.action == ANLAND_DEVICE_ACTION_MOVE) {
+            if (m_activeTouches.contains(id)) {
+                Q_EMIT m_device->touchMotion(id, position, time, m_device);
+            }
+        } else if (event.touch.action == ANLAND_DEVICE_ACTION_UP) {
+            if (m_activeTouches.remove(id)) {
+                Q_EMIT m_device->touchUp(id, time, m_device);
+            }
+        }
+        break;
+    }
+    case ANLAND_DEVICE_IN_TOUCH_FRAME:
+        Q_EMIT m_device->touchFrame(m_device);
+        break;
+    case ANLAND_DEVICE_IN_DISPLAY_REFRESH:
+        if (event.display.refresh_mhz > 0) {
+            m_backend->output()->setRefreshRate(event.display.refresh_mhz);
+        }
+        break;
+    default:
+        break;
+    }
+}
+
+} // namespace KWin

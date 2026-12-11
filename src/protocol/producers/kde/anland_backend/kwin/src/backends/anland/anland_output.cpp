@@ -115,4 +115,13 @@ OutputLayer *AnlandOutput::outputLayer() const
     return m_layer.get();
 }
 
+void AnlandOutput::setRefreshRate(uint32_t refreshMhz)
+{
+    if (!refreshMhz) {
+        return;
+    }
+    m_renderLoop->setRefreshRate(refreshMhz);
+    m_vsyncMonitor->setRefreshRate(refreshMhz);
+}
+
 } // namespace KWin

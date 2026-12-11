@@ -30,6 +30,7 @@ public:
 
     bool initialize() override;
     std::unique_ptr<EglBackend> createOpenGLBackend() override;
+    std::unique_ptr<InputBackend> createInputBackend() override;
     EglDisplay *sceneEglDisplayObject() const override;
     QList<CompositingType> supportedCompositors() const override;
     QList<BackendOutput *> outputs() const override;

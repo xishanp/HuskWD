@@ -4,6 +4,7 @@ target_sources(kwin PRIVATE
     anland_output.cpp
     anland_egl_backend.cpp
     anland_egl_layer.cpp
+    anland_input_backend.cpp
 )
 
 # The shared C presentation layer is the same one Mutter consumes. It is

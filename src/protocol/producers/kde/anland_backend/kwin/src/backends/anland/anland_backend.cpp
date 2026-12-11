@@ -4,6 +4,7 @@
 */
 #include "anland_backend.h"
 #include "anland_egl_backend.h"
+#include "anland_input_backend.h"
 #include "anland_output.h"
 
 #include "core/backendoutput.h"
@@ -73,6 +74,11 @@ bool AnlandBackend::initialize()
 std::unique_ptr<EglBackend> AnlandBackend::createOpenGLBackend()
 {
     return std::make_unique<AnlandEglBackend>(this);
+}
+
+std::unique_ptr<InputBackend> AnlandBackend::createInputBackend()
+{
+    return std::make_unique<AnlandInputBackend>(this);
 }
 
 EglDisplay *AnlandBackend::sceneEglDisplayObject() const
