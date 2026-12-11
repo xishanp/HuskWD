@@ -12,6 +12,7 @@ extern "C" {
 }
 
 #include <cmath>
+#include <unistd.h>
 
 namespace KWin
 {
@@ -111,6 +112,26 @@ void AnlandInputBackend::poll()
     // consumes the consumer's buffer-ready ACK; without it only one frame can
     // ever be handed off and the in-flight commit never retires.
     (void)anland_de_backend_pump(present, 0);
+
+    // The scene queue has a hard capacity. KWin reads targets through
+    // get_writable_target(), so drain and retire events here rather than
+    // letting BUFFER_RELEASED records accumulate for the session lifetime.
+    for (int batch = 0; batch < 4; ++batch) {
+        anland_scene_event_t events[ANLAND_SCENE_EVENT_QUEUE] = {};
+        size_t count = 0;
+        if (anland_de_backend_dispatch(present, events, ANLAND_SCENE_EVENT_QUEUE, &count) != 0) {
+            break;
+        }
+        for (size_t i = 0; i < count; ++i) {
+            if (events[i].type == ANLAND_SCENE_EVENT_BUFFER_RELEASED &&
+                events[i].u.released.release_fence_fd >= 0) {
+                ::close(events[i].u.released.release_fence_fd);
+            }
+        }
+        if (count < ANLAND_SCENE_EVENT_QUEUE) {
+            break;
+        }
+    }
 
     anland_device *device = anland_de_backend_device(present);
     if (!device) {
