@@ -7,6 +7,7 @@
 
 #include "core/outputconfiguration.h"
 #include "core/outputlayer.h"
+#include "core/renderbackend.h"
 #include "core/renderloop.h"
 #include "utils/softwarevsyncmonitor.h"
 

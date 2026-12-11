@@ -56,8 +56,6 @@ bool AnlandBackend::initialize()
 
     const QSize pixelSize(out.width ? out.width : 1080, out.height ? out.height : 2400);
     m_output = new AnlandOutput(this, pixelSize, out.refresh_mhz ? out.refresh_mhz : 60000);
-    m_output->init();
-
     anland_layer_desc_t desc = {};
     desc.kind = ANLAND_LAYER_NORMAL;
     desc.name = "kwin-desktop";
@@ -89,7 +87,7 @@ void AnlandBackend::setEglDisplay(std::unique_ptr<EglDisplay> &&display)
 
 QList<CompositingType> AnlandBackend::supportedCompositors() const
 {
-    return {CompositingType::OpenGL};
+    return {OpenGLCompositing};
 }
 
 QList<BackendOutput *> AnlandBackend::outputs() const

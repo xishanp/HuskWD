@@ -14,7 +14,7 @@ namespace KWin
 class AnlandBackend;
 class OutputLayer;
 class RenderLoop;
-class VsyncMonitor;
+class SoftwareVsyncMonitor;
 
 class AnlandOutput : public BackendOutput
 {
@@ -36,7 +36,7 @@ private:
 
     AnlandBackend *m_backend;
     std::unique_ptr<RenderLoop> m_renderLoop;
-    std::unique_ptr<VsyncMonitor> m_vsyncMonitor;
+    std::unique_ptr<SoftwareVsyncMonitor> m_vsyncMonitor;
     std::unique_ptr<OutputLayer> m_layer;
     std::shared_ptr<OutputFrame> m_frame;
 };
