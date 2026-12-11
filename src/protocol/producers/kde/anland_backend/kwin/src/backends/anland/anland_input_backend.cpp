@@ -90,6 +90,8 @@ void AnlandInputBackend::initialize()
     m_device = new AnlandInputDevice(this);
     m_clock.start();
     Q_EMIT deviceAdded(m_device);
+    (void)anland_de_backend_reconnect(m_backend->present());
+    (void)anland_de_backend_pump(m_backend->present(), 0);
     m_pollTimer.start();
 }
 
@@ -100,7 +102,17 @@ std::chrono::microseconds AnlandInputBackend::timestamp() const
 
 void AnlandInputBackend::poll()
 {
-    anland_device *device = anland_de_backend_device(m_backend->present());
+    anland_de_backend *present = m_backend->present();
+    if (!anland_present_connected(anland_de_backend_present_object(present)) &&
+        (++m_pollTicks % 25) == 0) {
+        (void)anland_de_backend_reconnect(present);
+    }
+    // KWin receives the render target through this event loop. Pumping also
+    // consumes the consumer's buffer-ready ACK; without it only one frame can
+    // ever be handed off and the in-flight commit never retires.
+    (void)anland_de_backend_pump(present, 0);
+
+    anland_device *device = anland_de_backend_device(present);
     if (!device) {
         return;
     }

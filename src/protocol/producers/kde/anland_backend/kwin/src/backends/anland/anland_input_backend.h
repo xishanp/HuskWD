@@ -68,6 +68,7 @@ private:
     QSet<quint32> m_pressedKeys;
     QSet<quint32> m_pressedButtons;
     QSet<qint32> m_activeTouches;
+    quint32 m_pollTicks = 0;
 };
 
 } // namespace KWin
