@@ -1,0 +1,55 @@
+--- a/src/backends/CMakeLists.txt
++++ b/src/backends/CMakeLists.txt
+@@ -2,6 +2,7 @@
+ add_subdirectory(fakeinput)
+ add_subdirectory(libinput)
+ add_subdirectory(virtual)
++add_subdirectory(anland)
+ add_subdirectory(wayland)
+ if (X11_XCB_FOUND)
+     add_subdirectory(x11)
+--- a/src/main_wayland.cpp
++++ b/src/main_wayland.cpp
+@@ -10,6 +10,7 @@
+ 
+ #include "config-kwin.h"
+ 
++#include "backends/anland/anland_backend.h"
+ #include "backends/drm/drm_backend.h"
+ #include "backends/virtual/virtual_backend.h"
+ #include "backends/wayland/wayland_backend.h"
+@@ -444,6 +445,7 @@
+ #endif
+         Wayland,
+         Virtual,
++        Anland,
+     };
+ 
+     BackendType backendType;
+@@ -452,7 +454,12 @@
+     qreal outputScale = 1;
+ 
+     // Decide what backend to use.
+-    if (parser.isSet(drmOption)) {
++    // ANLAND=1 selects the HuskWD dmabuf backend. It is deliberately an
++    // environment variable, not a command line option: the flag namespace is
++    // upstream's, and our backend is not upstream's anland implementation.
++    if (qEnvironmentVariableIntValue("ANLAND") == 1) {
++        backendType = BackendType::Anland;
++    } else if (parser.isSet(drmOption)) {
+         backendType = BackendType::Kms;
+ #if KWIN_BUILD_X11
+     } else if (parser.isSet(x11DisplayOption)) {
+@@ -518,6 +525,12 @@
+         }
+         a.setOutputBackend(std::make_unique<KWin::DrmBackend>(a.session()));
+         break;
++    case BackendType::Anland: {
++        auto outputBackend = std::make_unique<KWin::AnlandBackend>();
++        a.setSession(KWin::Session::create(KWin::Session::Type::Noop));
++        a.setOutputBackend(std::move(outputBackend));
++        break;
++    }
+     case BackendType::Virtual: {
+         auto outputBackend = std::make_unique<KWin::VirtualBackend>();
+         for (int i = 0; i < outputCount; ++i) {
