@@ -21,7 +21,7 @@ class AnlandOutput;
 class AnlandEglBackend;
 class EglDisplay;
 
-class AnlandBackend : public OutputBackend
+class KWIN_EXPORT AnlandBackend : public OutputBackend
 {
     Q_OBJECT
 public:
