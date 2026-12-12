@@ -107,8 +107,9 @@ std::chrono::microseconds AnlandInputBackend::timestamp() const
 void AnlandInputBackend::poll()
 {
     anland_de_backend *present = m_backend->present();
+    ++m_pollTicks;
     if (!anland_present_connected(anland_de_backend_present_object(present)) &&
-        (++m_pollTicks % 25) == 0) {
+        (m_pollTicks % 25) == 0) {
         (void)anland_de_backend_reconnect(present);
     }
     // KWin receives the render target through this event loop. Pumping also
@@ -116,9 +117,8 @@ void AnlandInputBackend::poll()
     // ever be handed off and the in-flight commit never retires.
     (void)anland_de_backend_pump(present, 0);
 
-    // The scene queue has a hard capacity. KWin reads targets through
-    // get_writable_target(), so drain and retire events here rather than
-    // letting BUFFER_RELEASED records accumulate for the session lifetime.
+    // The scene queue has a hard capacity. Drain and retire events here rather
+    // than letting BUFFER_RELEASED records accumulate for the session lifetime.
     for (int batch = 0; batch < 4; ++batch) {
         anland_scene_event_t events[ANLAND_SCENE_EVENT_QUEUE] = {};
         size_t count = 0;
@@ -126,14 +126,29 @@ void AnlandInputBackend::poll()
             break;
         }
         for (size_t i = 0; i < count; ++i) {
-            if (events[i].type == ANLAND_SCENE_EVENT_BUFFER_RELEASED &&
-                events[i].u.released.release_fence_fd >= 0) {
-                ::close(events[i].u.released.release_fence_fd);
+            switch (events[i].type) {
+            case ANLAND_SCENE_EVENT_PRESENTED:
+                m_backend->output()->notifyCommitPresented(
+                    events[i].commit_id, timestamp());
+                break;
+            case ANLAND_SCENE_EVENT_COMMIT_DROPPED:
+                m_backend->output()->notifyCommitDropped(events[i].commit_id);
+                break;
+            case ANLAND_SCENE_EVENT_BUFFER_RELEASED:
+                if (events[i].u.released.release_fence_fd >= 0) {
+                    ::close(events[i].u.released.release_fence_fd);
+                }
+                break;
+            default:
+                break;
             }
         }
         if (count < ANLAND_SCENE_EVENT_QUEUE) {
             break;
         }
+    }
+    if (m_backend->output()->checkFrameStall()) {
+        (void)anland_de_backend_reconnect(present);
     }
     updateRenderableState();
 
@@ -157,16 +172,23 @@ void AnlandInputBackend::updateRenderableState()
 {
     anland_de_backend *present = m_backend->present();
     anland_de_target_t target = {};
-    const bool renderable = anland_de_backend_get_writable_target(present, &target) == 0;
-    if (!renderable) {
-        m_haveTarget = false;
+    if (anland_de_backend_get_target(present, &target) != 0) {
+        if (m_haveTarget) {
+            m_backend->detachAudio();
+            m_haveTarget = false;
+            m_lastTargetGeneration = 0;
+            m_lastTargetIndex = 0;
+        }
         return;
     }
 
+    if (!m_haveTarget || target.generation != m_lastTargetGeneration) {
+        m_backend->attachAudio();
+    }
+
     /* Mutter marks the whole stage view dirty whenever a new consumer target is
-     * published. Comparing the slot identity, rather than only observing a
-     * false->true transition, prevents a missed edge from leaving the render
-     * loop with a writable buffer but no scheduled repaint. */
+     * published. Compare the slot identity so every publication schedules one
+     * repaint, exactly as the proven Mutter backend does. */
     if (!m_haveTarget || target.generation != m_lastTargetGeneration || target.index != m_lastTargetIndex) {
         m_backend->output()->outputLayer()->addDeviceRepaint(Region::infinite());
         m_lastTargetGeneration = target.generation;

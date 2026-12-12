@@ -13,7 +13,9 @@
 #include <QByteArray>
 
 extern "C" {
+#include <anland_audio.h>
 #include <anland_de_backend.h>
+#include <anland_device.h>
 }
 
 namespace KWin
@@ -26,6 +28,7 @@ AnlandBackend::AnlandBackend(QObject *parent)
 
 AnlandBackend::~AnlandBackend()
 {
+    anland_audio_stop();
     if (m_present) {
         anland_de_backend_destroy(m_present);
         m_present = nullptr;
@@ -45,6 +48,7 @@ bool AnlandBackend::initialize()
     if (!m_present) {
         return false;
     }
+    (void)anland_audio_start();
 
     anland_device_output_t out = {};
     if (anland_de_backend_get_output(m_present, &out) != 0 || !out.connected) {
@@ -119,6 +123,18 @@ uint64_t AnlandBackend::layerId() const
 AnlandOutput *AnlandBackend::output() const
 {
     return m_output;
+}
+
+void AnlandBackend::attachAudio()
+{
+    if (m_present) {
+        anland_audio_set_fd(anland_device_audio_fd(anland_de_backend_device(m_present)));
+    }
+}
+
+void AnlandBackend::detachAudio()
+{
+    anland_audio_set_fd(-1);
 }
 
 void AnlandBackend::setOutputGeometry(const QSize &pixelSize)

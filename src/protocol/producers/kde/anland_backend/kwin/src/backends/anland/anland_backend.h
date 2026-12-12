@@ -42,6 +42,8 @@ public:
     uint64_t layerId() const;
     AnlandOutput *output() const;
     void setOutputGeometry(const QSize &pixelSize);
+    void attachAudio();
+    void detachAudio();
 
 private:
     std::unique_ptr<EglDisplay> m_eglDisplay;

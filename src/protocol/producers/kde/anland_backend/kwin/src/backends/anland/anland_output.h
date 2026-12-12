@@ -6,6 +6,8 @@
 
 #include "core/backendoutput.h"
 
+#include <QElapsedTimer>
+
 #include <memory>
 
 namespace KWin
@@ -33,14 +35,24 @@ public:
     void setRefreshRate(uint32_t refreshMhz);
     void setPixelSize(const QSize &pixelSize);
 
+    bool hasPendingFrame() const;
+    void frameSubmitted(uint64_t commitId);
+    void notifyCommitPresented(uint64_t commitId, std::chrono::nanoseconds timestamp);
+    void notifyCommitDropped(uint64_t commitId);
+    bool checkFrameStall();
+
 private:
     void vblank(std::chrono::nanoseconds timestamp);
+    void clearPendingFrame();
 
     AnlandBackend *m_backend;
     std::unique_ptr<RenderLoop> m_renderLoop;
     std::unique_ptr<SoftwareVsyncMonitor> m_vsyncMonitor;
     std::unique_ptr<OutputLayer> m_layer;
     std::shared_ptr<OutputFrame> m_frame;
+    uint64_t m_pendingCommitId = 0;
+    QElapsedTimer m_pendingCommitTimer;
+    uint32_t m_stalledFrameCount = 0;
 };
 
 } // namespace KWin

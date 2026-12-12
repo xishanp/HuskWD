@@ -9,7 +9,12 @@
 #include "core/outputlayer.h"
 #include "core/renderbackend.h"
 #include "core/renderloop.h"
+#include "utils/common.h"
 #include "utils/softwarevsyncmonitor.h"
+
+extern "C" {
+#include <anland_de_backend.h>
+}
 
 namespace KWin
 {
@@ -48,6 +53,63 @@ AnlandOutput::AnlandOutput(AnlandBackend *backend, const QSize &pixelSize, uint3
 
 AnlandOutput::~AnlandOutput() = default;
 
+bool AnlandOutput::hasPendingFrame() const
+{
+    return m_pendingCommitId != 0;
+}
+
+void AnlandOutput::frameSubmitted(uint64_t commitId)
+{
+    m_pendingCommitId = commitId;
+    m_pendingCommitTimer.start();
+}
+
+void AnlandOutput::clearPendingFrame()
+{
+    m_pendingCommitId = 0;
+    m_pendingCommitTimer.invalidate();
+    m_frame.reset();
+}
+
+void AnlandOutput::notifyCommitPresented(uint64_t commitId, std::chrono::nanoseconds timestamp)
+{
+    if (commitId != m_pendingCommitId) {
+        return;
+    }
+    const std::shared_ptr<OutputFrame> frame = std::move(m_frame);
+    m_pendingCommitId = 0;
+    m_pendingCommitTimer.invalidate();
+    if (frame) {
+        frame->presented(timestamp, PresentationMode::VSync);
+    }
+}
+
+void AnlandOutput::notifyCommitDropped(uint64_t commitId)
+{
+    if (commitId == m_pendingCommitId) {
+        clearPendingFrame();
+    }
+}
+
+bool AnlandOutput::checkFrameStall()
+{
+    if (!m_pendingCommitId || !m_pendingCommitTimer.isValid() ||
+        m_pendingCommitTimer.elapsed() < 1500) {
+        return false;
+    }
+
+    ++m_stalledFrameCount;
+    qCWarning(KWIN_CORE,
+              "HuskWD frame stalled for %lld ms (count %u): consumer never acknowledged commit %llu; dropping session",
+              static_cast<long long>(m_pendingCommitTimer.elapsed()), m_stalledFrameCount,
+              static_cast<unsigned long long>(m_pendingCommitId));
+    if (m_backend->present()) {
+        anland_de_backend_drop_session(m_backend->present());
+    }
+    clearPendingFrame();
+    return true;
+}
+
 RenderLoop *AnlandOutput::renderLoop() const
 {
     return m_renderLoop.get();
@@ -60,7 +122,19 @@ bool AnlandOutput::testPresentation(const std::shared_ptr<OutputFrame> &frame)
 
 bool AnlandOutput::present(const QList<OutputLayer *> &layersToUpdate, const std::shared_ptr<OutputFrame> &frame)
 {
+    Q_UNUSED(layersToUpdate);
     m_frame = frame;
+    if (m_pendingCommitId) {
+        /* HuskWD accepts one frame in flight. Completion is reported by
+         * PRESENTED/COMMIT_DROPPED, exactly like the proven Mutter backend;
+         * a synthetic vblank here would let KWin outrun the consumer. */
+        if (!m_pendingCommitTimer.isValid()) {
+            m_pendingCommitTimer.start();
+        }
+        return true;
+    }
+
+    /* Fallback for a backend frame that did not submit through HuskWD. */
     m_vsyncMonitor->arm();
     return true;
 }
@@ -103,6 +177,8 @@ void AnlandOutput::vblank(std::chrono::nanoseconds timestamp)
         m_frame->presented(timestamp, PresentationMode::VSync);
         m_frame.reset();
     }
+    m_pendingCommitId = 0;
+    m_pendingCommitTimer.invalidate();
 }
 
 void AnlandOutput::setOutputLayer(std::unique_ptr<OutputLayer> &&layer)

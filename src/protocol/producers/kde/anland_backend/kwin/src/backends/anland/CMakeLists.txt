@@ -20,9 +20,14 @@ target_sources(kwin PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/libdisplay_producer/anland_buffer_registry.c
     ${CMAKE_CURRENT_SOURCE_DIR}/libdisplay_producer/anland_window_map.c
     ${CMAKE_CURRENT_SOURCE_DIR}/libdisplay_producer/anland_de_backend.c
+    ${CMAKE_CURRENT_SOURCE_DIR}/libdisplay_producer/anland_audio.c
 )
 
 target_include_directories(kwin PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/libdisplay_producer
     ${CMAKE_CURRENT_SOURCE_DIR}/common
 )
+
+if (PipeWire_FOUND)
+    target_link_libraries(kwin PRIVATE PkgConfig::PipeWire)
+endif()

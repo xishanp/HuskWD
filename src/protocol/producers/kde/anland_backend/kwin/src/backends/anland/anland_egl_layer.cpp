@@ -9,6 +9,7 @@
 #include "anland_egl_layer.h"
 #include "anland_backend.h"
 #include "anland_egl_backend.h"
+#include "anland_output.h"
 
 #include "core/graphicsbuffer.h"
 #include "opengl/eglbackend.h"
@@ -116,11 +117,18 @@ bool AnlandEglLayer::importTargets(uint64_t generation, uint32_t count)
 
 std::optional<OutputLayerBeginFrameInfo> AnlandEglLayer::doBeginFrame()
 {
+    if (m_backend->backend()->output()->hasPendingFrame()) {
+        return std::nullopt;
+    }
+
     m_backend->openglContext()->makeCurrent();
 
     anland_de_backend *present = m_backend->backend()->present();
     anland_de_target_t target = {};
-    if (anland_de_backend_get_writable_target(present, &target) != 0) {
+    /* Follow the proven Mutter path: buffer-ready publishes a target, and the
+     * compositor renders that target immediately. get_writable_target() adds a
+     * second ownership check that races the consumer's slot rotation. */
+    if (anland_de_backend_get_target(present, &target) != 0) {
         return std::nullopt;
     }
 
@@ -195,11 +203,14 @@ bool AnlandEglLayer::doEndFrame(const Region &renderedDeviceRegion, const Region
     state.acquire_fence_fd = acquireFence.fileDescriptor().get();
 
     uint64_t commitId = 0;
-    const int commitRc = anland_de_backend_commit(present, &state, 1, &commitId);
-    if (commitRc != 0) {
+    if (anland_de_backend_commit(present, &state, 1, &commitId) != 0) {
         return false;
     }
-    return anland_de_backend_present(present) == 0;
+    if (anland_de_backend_present(present) != 0) {
+        return false;
+    }
+    m_backend->backend()->output()->frameSubmitted(commitId);
+    return true;
 }
 
 DrmDevice *AnlandEglLayer::scanoutDevice() const

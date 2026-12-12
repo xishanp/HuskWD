@@ -42,7 +42,7 @@ private:
     bool importTargetSlot(uint32_t index);
 
     AnlandEglBackend *const m_backend;
-    std::array<Target, 8> m_targets;
+    std::array<Target, 20> m_targets;
     uint64_t m_generation = 0;
     uint32_t m_index = 0;
     uint32_t m_count = 0;
