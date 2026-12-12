@@ -10,7 +10,7 @@
  *
  *   device            ↔ display_daemon connection (single producer session)
  *   connector/CRTC    ↔ screen_info (width/height/format/refresh_mhz)
- *   framebuffer/plane ↔ consumer-owned dmabuf set (MAX_BUFS = 8)
+ *   framebuffer/plane ↔ consumer-owned dmabuf set (MAX_BUFS = 16)
  *   atomic commit     ↔ consumer-driven selected index (shm) + buf_ready
  *   page flip         ↔ fence channel (one render-done message per frame)
  *   fence fd          ↔ set_render_fence + trigger_refresh (GPU-side sync)
@@ -40,7 +40,7 @@
 extern "C" {
 #endif
 
-#define ANLAND_DEVICE_MAX_BUFS 8
+#define ANLAND_DEVICE_MAX_BUFS 20
 #define ANLAND_DEVICE_MAX_NAME 64
 #define ANLAND_DEVICE_DEFAULT_SOCKET "/data/local/tmp/display_daemon.sock"
 /* Largest variable-length payload (clipboard / text input) a backend may

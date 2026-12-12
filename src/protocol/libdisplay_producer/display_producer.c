@@ -205,7 +205,6 @@ static int pickup_fds(display_ctx *ctx)
 
 static int receive_dmabufs(display_ctx *ctx)
 {
-    if (ctx->buf_count > 0) return 1;
     int rc=handshake_read(ctx->data_fd,&ctx->buffers,sizeof(struct data_msg));
     if (rc != 1) return rc;
     struct data_msg header;
@@ -217,13 +216,24 @@ static int receive_dmabufs(display_ctx *ctx)
     if (rc != 1) return rc;
     int count=(int)(header.size/sizeof(struct buf_info));
     if (count != ctx->buffers.fd_count) { errno=EPROTO; return -1; }
+
+    /* A display-session replacement is atomic: validate the complete new set
+     * before touching the live one, then swap descriptors and metadata together.
+     * The old framebuffers are released by the pre-release callback before this
+     * function is reached; closing the old descriptors here is therefore safe. */
+    int next_fds[MAX_BUFS];
+    struct buf_info next_infos[MAX_BUFS];
     for (int i=0; i<count; ++i) {
-        ctx->dmabuf_fds[i]=ctx->buffers.fds[i];
-        memcpy(&ctx->dmabuf_infos[i],ctx->buffers.bytes+sizeof(header)+i*sizeof(struct buf_info),
+        next_fds[i]=ctx->buffers.fds[i];
+        memcpy(&next_infos[i],ctx->buffers.bytes+sizeof(header)+i*sizeof(struct buf_info),
             sizeof(struct buf_info));
     }
-    ctx->buffers.fd_count=0;
+    for (int i=0; i<ctx->buf_count; ++i)
+        if (ctx->dmabuf_fds[i] >= 0) close(ctx->dmabuf_fds[i]);
+    memcpy(ctx->dmabuf_fds,next_fds,sizeof(int)*count);
+    memcpy(ctx->dmabuf_infos,next_infos,sizeof(struct buf_info)*count);
     ctx->buf_count=count;
+    ctx->buffers.fd_count=0;
     return 1;
 }
 
@@ -733,6 +743,26 @@ bool is_daemon_alive(display_ctx *ctx)
     return !(pfd.revents & (POLLHUP | POLLERR | POLLNVAL));
 }
 
+/* Consume only an explicit consumer-change notice. MSG_PEEK is deliberate:
+ * FDS_READY belongs to the pickup state machine and must survive until
+ * try_exit_fallback() reads it. */
+static int drain_consumer_change(display_ctx *ctx)
+{
+    if (!ctx || ctx->ctrl_fd < 0) return 0;
+    for (;;) {
+        struct ctrl_msg hdr;
+        ssize_t n = recv(ctx->ctrl_fd, &hdr, sizeof(hdr), MSG_PEEK | MSG_DONTWAIT);
+        if (n < 0 && errno == EINTR) continue;
+        if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK)) return 0;
+        if (n <= 0) return -1;
+        if ((size_t)n < sizeof(hdr)) return 0;
+        if (hdr.type != CTRL_MSG_CONSUMER_CHANGED) return 0;
+        if (hdr.size != 0) { errno=EPROTO; return -1; }
+        if (recv_all(ctx->ctrl_fd, &hdr, sizeof(hdr)) < 0) return -1;
+        return 1;
+    }
+}
+
 int poll_buffer_ready(display_ctx *ctx, int timeout_ms)
 {
     if (!ctx) { errno = EINVAL; return -1; }
@@ -742,7 +772,7 @@ int poll_buffer_ready(display_ctx *ctx, int timeout_ms)
      * Only poll socket hangups: never steal input or ancillary bytes. */
     struct pollfd channels[] = {
         {.fd = ctx->buf_ready_efd, .events = POLLIN},
-        {.fd = ctx->ctrl_fd, .events = POLLRDHUP},
+        {.fd = ctx->ctrl_fd, .events = POLLIN | POLLRDHUP},
         {.fd = ctx->data_fd, .events = POLLRDHUP},
     };
     int rc = poll(channels, sizeof(channels) / sizeof(channels[0]), timeout_ms);
@@ -752,6 +782,15 @@ int poll_buffer_ready(display_ctx *ctx, int timeout_ms)
     for (size_t i = 0; i < sizeof(channels) / sizeof(channels[0]); ++i) {
         lost |= channels[i].fd < 0 ||
             (channels[i].revents & (POLLRDHUP | POLLHUP | POLLERR | POLLNVAL)) != 0;
+    }
+    if (!lost && (channels[1].revents & POLLIN)) {
+        int changed = drain_consumer_change(ctx);
+        if (changed < 0) { lost = true; error = EPROTO; }
+        else if (changed > 0) {
+            enter_fallback(ctx);
+            errno = ECONNRESET;
+            return -1;
+        }
     }
     if (!lost) return (channels[0].revents & POLLIN) != 0;
     enter_fallback(ctx);
@@ -779,6 +818,8 @@ int try_exit_fallback(display_ctx *ctx)
 {
     if (!ctx || ctx->ctrl_fd < 0) { errno=ENOTCONN; return -1; }
     if (!ctx->fallback) return 0;
+    int changed=drain_consumer_change(ctx);
+    if (changed < 0) goto control_failure;
     int rc=receive_screen_info(ctx,0);
     if (rc < 0) goto control_failure;
     if (!rc) { errno=EAGAIN; return -1; }
