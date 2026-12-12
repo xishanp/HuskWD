@@ -12,6 +12,7 @@
 
 #include "core/graphicsbuffer.h"
 #include "opengl/eglbackend.h"
+#include "opengl/eglnativefence.h"
 #include "opengl/glframebuffer.h"
 #include "opengl/gltexture.h"
 #include "opengl/glutils.h"
@@ -111,6 +112,13 @@ bool AnlandEglLayer::doEndFrame(const Region &renderedDeviceRegion, const Region
     Q_UNUSED(frame);
 
     glFlush();
+    EGLNativeFence acquireFence(m_backend->eglDisplayObject());
+    if (!acquireFence.isValid()) {
+        /* The Android consumer must not sample the dmabuf while Mesa is still
+         * writing it. Keep the proven synchronous fallback until an exported
+         * native fence is available for this GPU stack. */
+        glFinish();
+    }
 
     anland_de_backend *present = m_backend->backend()->present();
     anland_layer_state_t state = {};
@@ -120,7 +128,7 @@ bool AnlandEglLayer::doEndFrame(const Region &renderedDeviceRegion, const Region
     state.z_order = 0;
     state.opacity = 1.0f;
     state.visible = true;
-    state.acquire_fence_fd = -1;
+    state.acquire_fence_fd = acquireFence.fileDescriptor().get();
 
     uint64_t commitId = 0;
     if (anland_de_backend_commit(present, &state, 1, &commitId) != 0) {
