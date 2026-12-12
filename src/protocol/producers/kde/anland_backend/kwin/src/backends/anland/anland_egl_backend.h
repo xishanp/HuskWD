@@ -22,6 +22,7 @@ public:
 
     void init() override;
     QList<OutputLayer *> compatibleOutputLayers(BackendOutput *output) override;
+    DrmDevice *drmDevice() const override;
 
 protected:
     void cleanupSurfaces() override;

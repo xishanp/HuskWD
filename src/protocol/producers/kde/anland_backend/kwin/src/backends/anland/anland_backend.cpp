@@ -8,9 +8,11 @@
 #include "anland_output.h"
 
 #include "core/backendoutput.h"
+#include "core/drmdevice.h"
 #include "opengl/egldisplay.h"
 
 #include <QByteArray>
+#include <QThread>
 
 extern "C" {
 #include <anland_audio.h>
@@ -44,22 +46,44 @@ bool AnlandBackend::initialize()
     config.present.defer_connector = true;
     config.name = "kwin-anland";
 
+    /* Open the container's real GPU node. It is not used for modesetting, but
+     * KWin needs a DrmDevice to derive wl_drm and dma-buf feedback from, and
+     * the layer reports it as its scanout device so the renderer knows which
+     * formats it may import. */
+    m_drmDevice = DrmDevice::open(QStringLiteral("/dev/dri/renderD128"));
+    if (!m_drmDevice) {
+        m_drmDevice = DrmDevice::open(QStringLiteral("/dev/dri/card0"));
+    }
+
     m_present = anland_de_backend_create(&config);
     if (!m_present) {
         return false;
     }
     (void)anland_audio_start();
 
+    /* KWin builds its workspace geometry once, from the outputs it sees while
+     * starting, and does not recompute it for a later mode change. Creating the
+     * output with a guessed size and correcting it afterwards therefore leaves
+     * the workspace stuck at the guessed size: the pointer uses the output
+     * geometry while window movement and placement use the stale workspace, so
+     * part of the screen becomes unusable. Wait for the consumer to publish its
+     * real geometry instead, like the proven Mutter backend. */
     anland_device_output_t out = {};
-    if (anland_de_backend_get_output(m_present, &out) != 0 || !out.connected) {
-        /* No consumer yet: keep a placeholder so the frame loop can start.
-         * The first writable target carries the real geometry. */
-        out.width = 1080;
-        out.height = 2400;
+    for (int attempt = 0; attempt < 200; ++attempt) {
+        if (anland_de_backend_get_output(m_present, &out) == 0 && out.connected && out.width && out.height) {
+            break;
+        }
+        out = {};
+        QThread::msleep(50);
+    }
+    if (!out.width || !out.height) {
+        qWarning("Anland: consumer did not publish output geometry in time, using the panel default");
+        out.width = 2400;
+        out.height = 1080;
         out.refresh_mhz = 60000;
     }
 
-    const QSize pixelSize(out.width ? out.width : 1080, out.height ? out.height : 2400);
+    const QSize pixelSize(out.width, out.height);
     m_output = new AnlandOutput(this, pixelSize, out.refresh_mhz ? out.refresh_mhz : 60000);
     anland_layer_desc_t desc = {};
     desc.kind = ANLAND_LAYER_NORMAL;
@@ -113,6 +137,11 @@ QString AnlandBackend::supportInformation() const
 anland_de_backend *AnlandBackend::present() const
 {
     return m_present;
+}
+
+DrmDevice *AnlandBackend::drmDevice() const
+{
+    return m_drmDevice.get();
 }
 
 uint64_t AnlandBackend::layerId() const

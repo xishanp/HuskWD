@@ -90,6 +90,11 @@ void AnlandEglBackend::addOutput(BackendOutput *output)
     static_cast<AnlandOutput *>(output)->setOutputLayer(std::make_unique<AnlandEglLayer>(output, this));
 }
 
+DrmDevice *AnlandEglBackend::drmDevice() const
+{
+    return m_backend->drmDevice();
+}
+
 QList<OutputLayer *> AnlandEglBackend::compatibleOutputLayers(BackendOutput *output)
 {
     return {static_cast<AnlandOutput *>(output)->outputLayer()};

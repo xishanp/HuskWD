@@ -20,6 +20,7 @@ namespace KWin
 class AnlandOutput;
 class AnlandEglBackend;
 class EglDisplay;
+class DrmDevice;
 
 class KWIN_EXPORT AnlandBackend : public OutputBackend
 {
@@ -39,6 +40,7 @@ public:
     void setEglDisplay(std::unique_ptr<EglDisplay> &&display);
 
     anland_de_backend *present() const;
+    DrmDevice *drmDevice() const;
     uint64_t layerId() const;
     AnlandOutput *output() const;
     void setOutputGeometry(const QSize &pixelSize);
@@ -48,6 +50,7 @@ public:
 private:
     std::unique_ptr<EglDisplay> m_eglDisplay;
     anland_de_backend *m_present = nullptr;
+    std::unique_ptr<DrmDevice> m_drmDevice;
     AnlandOutput *m_output = nullptr;
     uint64_t m_layerId = 0;
 };

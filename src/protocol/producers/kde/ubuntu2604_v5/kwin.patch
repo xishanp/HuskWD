@@ -73,3 +73,18 @@
          }
      } else if (m_linuxDrmSyncObj) {
          m_linuxDrmSyncObj->remove();
+--- a/src/opengl/eglbackend.cpp
++++ b/src/opengl/eglbackend.cpp
+@@ -154,6 +154,12 @@
+             }
+         }
+ 
++        if (renderNode.isEmpty()) {
++            /* A backend that opened its DrmDevice directly knows the node it
++             * uses. Without a name wl-drm stays off and GPU clients have no
++             * way to hand their buffers to the compositor. */
++            renderNode = scanoutDevice->path();
++        }
+         if (!renderNode.isEmpty()) {
+             if (waylandServer()->drm()) {
+                 waylandServer()->drm()->setDevice(renderNode);

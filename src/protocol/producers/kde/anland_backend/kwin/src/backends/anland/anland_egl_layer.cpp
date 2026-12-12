@@ -215,12 +215,16 @@ bool AnlandEglLayer::doEndFrame(const Region &renderedDeviceRegion, const Region
 
 DrmDevice *AnlandEglLayer::scanoutDevice() const
 {
-    return nullptr;
+    return m_backend->backend()->drmDevice();
 }
 
 QHash<uint32_t, QList<uint64_t>> AnlandEglLayer::supportedDrmFormats() const
 {
-    return {};
+    const auto display = m_backend->eglDisplayObject();
+    if (!display) {
+        return {};
+    }
+    return display->nonExternalOnlySupportedDrmFormats();
 }
 
 void AnlandEglLayer::releaseBuffers()
