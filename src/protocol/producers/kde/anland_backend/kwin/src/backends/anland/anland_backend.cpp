@@ -14,6 +14,9 @@
 #include <QByteArray>
 #include <QThread>
 
+#include <sys/stat.h>
+#include <unistd.h>
+
 extern "C" {
 #include <anland_audio.h>
 #include <anland_de_backend.h>
@@ -46,10 +49,9 @@ bool AnlandBackend::initialize()
     config.present.defer_connector = true;
     config.name = "kwin-anland";
 
-    /* Open the container's real GPU node. It is not used for modesetting, but
-     * KWin needs a DrmDevice to derive wl_drm and dma-buf feedback from, and
-     * the layer reports it as its scanout device so the renderer knows which
-     * formats it may import. */
+    /* The container exposes the real Mali DRM node. KWin needs it so that it
+     * can advertise wl_drm / dma-buf feedback with a valid device id, and so
+     * that GPU clients can allocate buffers this compositor can sample. */
     m_drmDevice = DrmDevice::open(QStringLiteral("/dev/dri/renderD128"));
     if (!m_drmDevice) {
         m_drmDevice = DrmDevice::open(QStringLiteral("/dev/dri/card0"));
@@ -61,13 +63,12 @@ bool AnlandBackend::initialize()
     }
     (void)anland_audio_start();
 
-    /* KWin builds its workspace geometry once, from the outputs it sees while
-     * starting, and does not recompute it for a later mode change. Creating the
-     * output with a guessed size and correcting it afterwards therefore leaves
-     * the workspace stuck at the guessed size: the pointer uses the output
-     * geometry while window movement and placement use the stale workspace, so
-     * part of the screen becomes unusable. Wait for the consumer to publish its
-     * real geometry instead, like the proven Mutter backend. */
+    /* KWin computes the workspace area once from the outputs it sees at start
+     * up and does not recompute it for a later mode change. Creating the output
+     * with a guessed geometry and correcting it later therefore leaves the
+     * workspace stuck at the guessed size: windows cannot be moved into the
+     * real area and input and rendering disagree. Wait for the consumer to
+     * publish its real geometry instead, exactly like the proven Mutter path. */
     anland_device_output_t out = {};
     for (int attempt = 0; attempt < 200; ++attempt) {
         if (anland_de_backend_get_output(m_present, &out) == 0 && out.connected && out.width && out.height) {
@@ -77,7 +78,7 @@ bool AnlandBackend::initialize()
         QThread::msleep(50);
     }
     if (!out.width || !out.height) {
-        qWarning("Anland: consumer did not publish output geometry in time, using the panel default");
+        qWarning("Anland: consumer did not publish output geometry, falling back");
         out.width = 2400;
         out.height = 1080;
         out.refresh_mhz = 60000;

@@ -19,8 +19,8 @@ namespace KWin
 
 class AnlandOutput;
 class AnlandEglBackend;
-class EglDisplay;
 class DrmDevice;
+class EglDisplay;
 
 class KWIN_EXPORT AnlandBackend : public OutputBackend
 {
