@@ -31,6 +31,7 @@ public:
     void setOutputLayer(std::unique_ptr<OutputLayer> &&layer);
     OutputLayer *outputLayer() const;
     void setRefreshRate(uint32_t refreshMhz);
+    void setPixelSize(const QSize &pixelSize);
 
 private:
     void vblank(std::chrono::nanoseconds timestamp);

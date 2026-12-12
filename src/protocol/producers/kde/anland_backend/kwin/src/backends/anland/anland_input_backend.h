@@ -16,6 +16,7 @@
 #include <QTimer>
 
 #include <chrono>
+#include <cstdint>
 
 struct anland_device_input;
 
@@ -58,6 +59,7 @@ public:
 
 private:
     void poll();
+    void updateRenderableState();
     void dispatch(const anland_device_input &event);
     std::chrono::microseconds timestamp() const;
 
@@ -69,6 +71,9 @@ private:
     QSet<quint32> m_pressedButtons;
     QSet<qint32> m_activeTouches;
     quint32 m_pollTicks = 0;
+    uint64_t m_lastTargetGeneration = 0;
+    uint32_t m_lastTargetIndex = 0;
+    bool m_haveTarget = false;
 };
 
 } // namespace KWin

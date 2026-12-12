@@ -124,4 +124,22 @@ void AnlandOutput::setRefreshRate(uint32_t refreshMhz)
     m_vsyncMonitor->setRefreshRate(refreshMhz);
 }
 
+void AnlandOutput::setPixelSize(const QSize &pixelSize)
+{
+    if (pixelSize.isEmpty() || (m_state.currentMode && m_state.currentMode->size() == pixelSize)) {
+        return;
+    }
+
+    const uint32_t refresh = m_state.currentMode ? m_state.currentMode->refreshRate() : 60000;
+    auto mode = std::make_shared<OutputMode>(pixelSize, refresh, OutputMode::Flag::Preferred);
+    State next = m_state;
+    next.modes = {mode};
+    next.currentMode = mode;
+    next.desiredModeSize = pixelSize;
+    setState(next);
+    m_renderLoop->setRefreshRate(refresh);
+    m_vsyncMonitor->setRefreshRate(refresh);
+    Q_EMIT changed();
+}
+
 } // namespace KWin

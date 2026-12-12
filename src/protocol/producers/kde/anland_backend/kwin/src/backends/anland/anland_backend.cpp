@@ -121,4 +121,23 @@ AnlandOutput *AnlandBackend::output() const
     return m_output;
 }
 
+void AnlandBackend::setOutputGeometry(const QSize &pixelSize)
+{
+    if (!m_output || !m_present || pixelSize.isEmpty()) {
+        return;
+    }
+    m_output->setPixelSize(pixelSize);
+
+    anland_layer_desc_t desc = {};
+    desc.kind = ANLAND_LAYER_NORMAL;
+    desc.name = "kwin-desktop";
+    desc.geometry = anland_rect_t{0, 0, static_cast<uint32_t>(pixelSize.width()),
+                                  static_cast<uint32_t>(pixelSize.height())};
+    desc.scale = 1;
+    desc.z_order = 0;
+    desc.opacity = 1.0f;
+    desc.visible = true;
+    (void)anland_de_backend_update_window(m_present, 1, &desc);
+}
+
 } // namespace KWin

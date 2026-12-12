@@ -5,6 +5,8 @@
 #include "anland_input_backend.h"
 #include "anland_backend.h"
 #include "anland_output.h"
+#include "core/outputlayer.h"
+#include "core/renderloop.h"
 
 extern "C" {
 #include <anland_de_backend.h>
@@ -93,6 +95,7 @@ void AnlandInputBackend::initialize()
     Q_EMIT deviceAdded(m_device);
     (void)anland_de_backend_reconnect(m_backend->present());
     (void)anland_de_backend_pump(m_backend->present(), 0);
+    updateRenderableState();
     m_pollTimer.start();
 }
 
@@ -132,6 +135,7 @@ void AnlandInputBackend::poll()
             break;
         }
     }
+    updateRenderableState();
 
     anland_device *device = anland_de_backend_device(present);
     if (!device) {
@@ -146,6 +150,28 @@ void AnlandInputBackend::poll()
             break;
         }
         dispatch(event);
+    }
+}
+
+void AnlandInputBackend::updateRenderableState()
+{
+    anland_de_backend *present = m_backend->present();
+    anland_de_target_t target = {};
+    const bool renderable = anland_de_backend_get_writable_target(present, &target) == 0;
+    if (!renderable) {
+        m_haveTarget = false;
+        return;
+    }
+
+    /* Mutter marks the whole stage view dirty whenever a new consumer target is
+     * published. Comparing the slot identity, rather than only observing a
+     * false->true transition, prevents a missed edge from leaving the render
+     * loop with a writable buffer but no scheduled repaint. */
+    if (!m_haveTarget || target.generation != m_lastTargetGeneration || target.index != m_lastTargetIndex) {
+        m_backend->output()->outputLayer()->addDeviceRepaint(Region::infinite());
+        m_lastTargetGeneration = target.generation;
+        m_lastTargetIndex = target.index;
+        m_haveTarget = true;
     }
 }
 

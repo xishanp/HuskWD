@@ -39,8 +39,17 @@ AnlandEglLayer::~AnlandEglLayer()
     m_backend->openglContext()->makeCurrent();
 }
 
-bool AnlandEglLayer::importTarget(uint32_t index)
+bool AnlandEglLayer::importTargetSlot(uint32_t index)
 {
+    if (index >= m_targets.size()) {
+        return false;
+    }
+
+    Target &slot = m_targets[index];
+    if (slot.framebuffer) {
+        return true;
+    }
+
     anland_de_backend *present = m_backend->backend()->present();
     anland_device *device = anland_de_backend_device(present);
     if (!device) {
@@ -70,14 +79,38 @@ bool AnlandEglLayer::importTarget(uint32_t index)
     attributes.pitch[0] = fb.stride;
     attributes.offset[0] = fb.offset;
 
-    m_texture = m_backend->importDmaBufAsTexture(attributes);
-    if (!m_texture) {
+    slot.texture = m_backend->importDmaBufAsTexture(attributes);
+    if (!slot.texture) {
         return false;
     }
-    m_framebuffer = std::make_unique<GLFramebuffer>(m_texture.get());
-    m_width = fb.width;
-    m_height = fb.height;
-    m_index = index;
+    slot.framebuffer = std::make_unique<GLFramebuffer>(slot.texture.get());
+    slot.width = fb.width;
+    slot.height = fb.height;
+    return true;
+}
+
+bool AnlandEglLayer::importTargets(uint64_t generation, uint32_t count)
+{
+    if (count == 0 || count > m_targets.size()) {
+        return false;
+    }
+
+    if (generation != m_generation || count != m_count) {
+        releaseBuffers();
+        m_generation = generation;
+        m_count = count;
+    }
+
+    for (uint32_t i = 0; i < count; ++i) {
+        if (!importTargetSlot(i)) {
+            releaseBuffers();
+            return false;
+        }
+    }
+
+    m_backend->backend()->setOutputGeometry(QSize(static_cast<int>(m_targets[0].width),
+                                                  static_cast<int>(m_targets[0].height)));
+    m_haveTarget = true;
     return true;
 }
 
@@ -91,16 +124,34 @@ std::optional<OutputLayerBeginFrameInfo> AnlandEglLayer::doBeginFrame()
         return std::nullopt;
     }
 
-    if (!m_haveTarget || target.generation != m_generation || target.index != m_index || !m_framebuffer) {
-        if (!importTarget(target.index)) {
+    if (!m_haveTarget || target.generation != m_generation || target.count != m_count) {
+        if (!importTargets(target.generation, target.count)) {
             return std::nullopt;
         }
-        m_generation = target.generation;
-        m_haveTarget = true;
     }
 
+    if (target.index >= m_count || !m_targets[target.index].framebuffer) {
+        return std::nullopt;
+    }
+
+    m_index = target.index;
+    m_width = m_targets[target.index].width;
+    m_height = m_targets[target.index].height;
+    m_backend->backend()->setOutputGeometry(QSize(static_cast<int>(m_width), static_cast<int>(m_height)));
+
+    /* A consumer buffer rotates through a small slot set. Clear the whole slot
+     * before KWin paints so stale RGB from a previous cursor position can never
+     * survive in a transparent area. The alpha-only clear after painting keeps
+     * the Android surface opaque even when KWin clears its scene with alpha 0. */
+    GLFramebuffer::pushFramebuffer(m_targets[target.index].framebuffer.get());
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    GLFramebuffer::popFramebuffer();
+
     return OutputLayerBeginFrameInfo{
-        .renderTarget = RenderTarget(m_framebuffer.get()),
+        .renderTarget = RenderTarget(m_targets[target.index].framebuffer.get()),
         .repaint = Region::infinite(),
     };
 }
@@ -110,6 +161,19 @@ bool AnlandEglLayer::doEndFrame(const Region &renderedDeviceRegion, const Region
     Q_UNUSED(renderedDeviceRegion);
     Q_UNUSED(damagedDeviceRegion);
     Q_UNUSED(frame);
+
+    // The Anland transport is an opaque desktop surface. KWin clears the
+    // scene background with alpha 0, which makes SurfaceFlinger retain old
+    // cursor pixels from previous buffers. Preserve rendered RGB, but make
+    // every committed pixel opaque so a rotated target fully replaces the
+    // previous frame.
+    GLFramebuffer::pushFramebuffer(m_targets[m_index].framebuffer.get());
+    glDisable(GL_SCISSOR_TEST);
+    glColorMask(GL_FALSE, GL_FALSE, GL_FALSE, GL_TRUE);
+    glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
+    glClear(GL_COLOR_BUFFER_BIT);
+    glColorMask(GL_TRUE, GL_TRUE, GL_TRUE, GL_TRUE);
+    GLFramebuffer::popFramebuffer();
 
     glFlush();
     EGLNativeFence acquireFence(m_backend->eglDisplayObject());
@@ -131,7 +195,8 @@ bool AnlandEglLayer::doEndFrame(const Region &renderedDeviceRegion, const Region
     state.acquire_fence_fd = acquireFence.fileDescriptor().get();
 
     uint64_t commitId = 0;
-    if (anland_de_backend_commit(present, &state, 1, &commitId) != 0) {
+    const int commitRc = anland_de_backend_commit(present, &state, 1, &commitId);
+    if (commitRc != 0) {
         return false;
     }
     return anland_de_backend_present(present) == 0;
@@ -149,8 +214,18 @@ QHash<uint32_t, QList<uint64_t>> AnlandEglLayer::supportedDrmFormats() const
 
 void AnlandEglLayer::releaseBuffers()
 {
-    m_framebuffer.reset();
-    m_texture.reset();
+    m_backend->openglContext()->makeCurrent();
+    for (Target &target : m_targets) {
+        target.framebuffer.reset();
+        target.texture.reset();
+        target.width = 0;
+        target.height = 0;
+    }
+    m_generation = 0;
+    m_index = 0;
+    m_count = 0;
+    m_width = 0;
+    m_height = 0;
     m_haveTarget = false;
 }
 

@@ -41,6 +41,7 @@ public:
     anland_de_backend *present() const;
     uint64_t layerId() const;
     AnlandOutput *output() const;
+    void setOutputGeometry(const QSize &pixelSize);
 
 private:
     std::unique_ptr<EglDisplay> m_eglDisplay;

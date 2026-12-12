@@ -6,6 +6,7 @@
 
 #include "core/outputlayer.h"
 
+#include <array>
 #include <memory>
 
 namespace KWin
@@ -30,13 +31,21 @@ public:
     void releaseBuffers() override;
 
 private:
-    bool importTarget(uint32_t index);
+    struct Target {
+        std::shared_ptr<GLTexture> texture;
+        std::unique_ptr<GLFramebuffer> framebuffer;
+        uint32_t width = 0;
+        uint32_t height = 0;
+    };
+
+    bool importTargets(uint64_t generation, uint32_t count);
+    bool importTargetSlot(uint32_t index);
 
     AnlandEglBackend *const m_backend;
-    std::shared_ptr<GLTexture> m_texture;
-    std::unique_ptr<GLFramebuffer> m_framebuffer;
+    std::array<Target, 8> m_targets;
     uint64_t m_generation = 0;
     uint32_t m_index = 0;
+    uint32_t m_count = 0;
     uint32_t m_width = 0;
     uint32_t m_height = 0;
     bool m_haveTarget = false;
