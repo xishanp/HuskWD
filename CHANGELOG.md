@@ -1,5 +1,21 @@
 # 变更记录
 
+## 0.1.9-mtk · 2026-12-13（KDE 线：Anland 后端出画、几何按消费者、文本走 KWin 自己的入口）
+
+天玑这条线在 KDE 上第一次出完整桌面。高通侧仍以 0.1.7-qcom 为准，本轮未改其呈现路径。
+
+- **KDE producer 落地**。`src/protocol/producers/kde/` 新增 Anland 输出后端：
+  复用 `libdisplay_producer`（dma-buf → Android Surface），KWin 侧只留最小集成点
+  （输出呈现 + 输入注入），不引入上游 `/dev/dri` + kgsl 的实现。
+- **输出几何按消费者真实几何初始化**。原先用固件假定的尺寸，会话起来是缩放错位、
+  右侧一段区域推不动窗口；改成等 consumer 首次发布 target 后按真实几何与真实 DRM 节点
+  初始化（`03ea605`）。
+- **软键盘文本走 KWin 自己的文本入口**。`ANLAND_DEVICE_IN_TEXT_INPUT` 之前只做按键注入，
+  中文与 IME 组合串进不去；改为 `InputMethod::commitText()`（KWin 的 text-input
+  v1/v2/v3 → internalContext，键码回落走 keysym + 临时 keymap），与 Mutter 侧既有
+  文本入口等价（`ede701b`，配套 `ubuntu2604_v5/kwin.patch` 两个 hunk）。
+- **未验证**：软触摸真机输入文本尚未回归（此前只用 ADB 输入验证，不作数）。
+
 ## 0.1.8-mtk · 2026-11-30（天玑 WD 桌面打通：首帧 + XWD + 输入）
 
 天玑（MediaTek / Mali）第一次出可用桌面。高通那侧这条线上没有改动，0.1.7-qcom 的产物照旧可用。
