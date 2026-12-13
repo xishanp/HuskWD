@@ -7,6 +7,10 @@
 #include "anland_output.h"
 #include "core/outputlayer.h"
 #include "core/renderloop.h"
+#include "inputmethod.h"
+#include "main.h"
+#include "wayland/seat.h"
+#include "wayland_server.h"
 
 extern "C" {
 #include <anland_de_backend.h>
@@ -164,7 +168,7 @@ void AnlandInputBackend::poll()
         if (result <= 0) {
             break;
         }
-        dispatch(event);
+        dispatch(device, event);
     }
 }
 
@@ -197,7 +201,24 @@ void AnlandInputBackend::updateRenderableState()
     }
 }
 
-void AnlandInputBackend::dispatch(const anland_device_input &event)
+void AnlandInputBackend::commitTextInput(const QString &text)
+{
+    if (text.isEmpty()) {
+        return;
+    }
+
+    /* One text path only: KWin already owns the way text reaches the focused
+     * client - text-input v1/v2/v3, then its own Qt windows, then keysyms with
+     * a temporary keymap for clients that have no text-input interface (that
+     * last step is what makes CJK work outside Qt). The Mutter backend does the
+     * same: it calls its existing text entry point instead of growing a second
+     * one next to it. */
+    if (InputMethod *inputMethod = kwinApp()->inputMethod()) {
+        inputMethod->commitText(text);
+    }
+}
+
+void AnlandInputBackend::dispatch(anland_device *device, const anland_device_input &event)
 {
     if (!m_device || !m_device->isEnabled()) {
         return;
@@ -276,6 +297,25 @@ void AnlandInputBackend::dispatch(const anland_device_input &event)
             m_backend->output()->setRefreshRate(event.display.refresh_mhz);
         }
         break;
+    case ANLAND_DEVICE_IN_TEXT_INPUT: {
+        const uint32_t size = event.text_input.size;
+        if (!device || size == 0 || size > ANLAND_DEVICE_MAX_PAYLOAD_SIZE) {
+            break;
+        }
+        QByteArray payload(static_cast<int>(size), Qt::Uninitialized);
+        if (anland_device_read_input(device, payload.data(), payload.size(), 100) != 1) {
+            break;
+        }
+        if (payload.contains('\0')) {
+            break;
+        }
+        const QString text = QString::fromUtf8(payload);
+        if (text.toUtf8() != payload) {
+            break;
+        }
+        commitTextInput(text);
+        break;
+    }
     default:
         break;
     }

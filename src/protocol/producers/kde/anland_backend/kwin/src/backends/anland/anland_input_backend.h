@@ -19,6 +19,7 @@
 #include <cstdint>
 
 struct anland_device_input;
+struct anland_device;
 
 namespace KWin
 {
@@ -60,7 +61,8 @@ public:
 private:
     void poll();
     void updateRenderableState();
-    void dispatch(const anland_device_input &event);
+    void dispatch(anland_device *device, const anland_device_input &event);
+    void commitTextInput(const QString &text);
     std::chrono::microseconds timestamp() const;
 
     AnlandBackend *const m_backend;

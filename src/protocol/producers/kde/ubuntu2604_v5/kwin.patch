@@ -88,3 +88,34 @@
          if (!renderNode.isEmpty()) {
              if (waylandServer()->drm()) {
                  waylandServer()->drm()->setDevice(renderNode);
+--- a/src/inputmethod.h
++++ b/src/inputmethod.h
+@@ -71,6 +71,14 @@
+ 
+     void commitPendingText();
+ 
++    /**
++     * Feeds text from an external input backend (the HuskWD/Anland soft
++     * keyboard bridge) to the focused client using the same delivery order as
++     * the virtual keyboard: text-input v1/v2/v3, KWin's own windows, then the
++     * keysym + temporary-keymap fallback for clients without text-input.
++     */
++    void commitText(const QString &text);
++
+     // for use by the QPA
+     InternalInputMethodContext *internalContext() const
+     {
+--- a/src/inputmethod.cpp
++++ b/src/inputmethod.cpp
+@@ -654,6 +654,11 @@
+     }
+ }
+ 
++void InputMethod::commitText(const QString &text)
++{
++    commitString(0, text);
++}
++
+ void InputMethod::forwardKeySym(int keySym)
+ {
+     std::optional<Xkb::KeyCode> keyCode = input()->keyboard()->xkb()->keycodeFromKeysym(keySym);
