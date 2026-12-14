@@ -193,11 +193,26 @@ OutputLayer *AnlandOutput::outputLayer() const
 
 void AnlandOutput::setRefreshRate(uint32_t refreshMhz)
 {
-    if (!refreshMhz) {
+    if (refreshMhz < 1000 || refreshMhz > 1000000) {
         return;
     }
+    const QSize pixelSize = m_state.currentMode ? m_state.currentMode->size() : QSize();
+    if (pixelSize.isEmpty() || (m_state.currentMode && m_state.currentMode->refreshRate() == refreshMhz)) {
+        return;
+    }
+
+    /* The Android display can switch between 60 and 120 Hz while the session
+     * stays alive. Update the advertised OutputMode as well as RenderLoop;
+     * otherwise KWin repaints at one cadence while SurfaceFlinger scans at
+     * another, and the same frame lands after 1, 2 or 3 vsyncs. */
+    auto mode = std::make_shared<OutputMode>(pixelSize, refreshMhz, OutputMode::Flag::Preferred);
+    State next = m_state;
+    next.modes = {mode};
+    next.currentMode = mode;
+    setState(next);
     m_renderLoop->setRefreshRate(refreshMhz);
     m_vsyncMonitor->setRefreshRate(refreshMhz);
+    Q_EMIT changed();
 }
 
 void AnlandOutput::setPixelSize(const QSize &pixelSize)

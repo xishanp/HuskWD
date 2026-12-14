@@ -293,7 +293,8 @@ void AnlandInputBackend::dispatch(anland_device *device, const anland_device_inp
         Q_EMIT m_device->touchFrame(m_device);
         break;
     case ANLAND_DEVICE_IN_DISPLAY_REFRESH:
-        if (event.display.refresh_mhz > 0) {
+        if (event.display.refresh_mhz >= 1000 &&
+            event.display.refresh_mhz <= 1000000) {
             m_backend->output()->setRefreshRate(event.display.refresh_mhz);
         }
         break;
