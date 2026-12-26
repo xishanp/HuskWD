@@ -23,7 +23,7 @@ Husk 的 Wayland(WD) 呈现链直接使用上游 Anland 的 C 实现，不重写
 ## vendor 了什么
 
 ```text
-common/                      protocol.h（消息号、结构体、MAX_BUFS=8）、socket_utils（send/recv fd）
+common/                      protocol.h（消息号、结构体、MAX_BUFS=20）、socket_utils（send/recv fd）
 daemon/daemon.c              rendezvous broker（对 fd 语义不透明，只搬运）
 libdisplay_daemon/           daemon 侧库
 libdisplay_consumer/         消费者侧库（分配 buffer 的一端用）

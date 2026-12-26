@@ -12,7 +12,7 @@
   <img alt="GNOME 46 / mutter 46.2" src="https://img.shields.io/badge/mutter-46.2-4A86CF?style=flat-square&logo=gnome&logoColor=white">
   <img alt="Turnip + PanVK" src="https://img.shields.io/badge/GPU-Turnip%20%2B%20PanVK-7C3AED?style=flat-square">
   <img alt="Android ARM64" src="https://img.shields.io/badge/Platform-Android%20ARM64-3DDC84?style=flat-square&logo=android&logoColor=white">
-  <img alt="Version 0.1.8" src="https://img.shields.io/badge/version-0.1.8-0F766E?style=flat-square">
+  <img alt="Version 1.0.0" src="https://img.shields.io/badge/version-1.0.0-0F766E?style=flat-square">
   <img alt="License: GPL-3.0" src="https://img.shields.io/badge/License-GPL--3.0-B91C1C?style=flat-square">
 </p>
 
@@ -53,6 +53,8 @@
 指针与点击、`Xwayland :0` 接 X11 应用（`xterm` 上屏）、剪贴板双向、连续运行 ≥30 分钟无崩溃。
 两条线共用同一套协议、同一个 mutter 后端，只差 GPU profile（`gpu-env`）与客人侧 Vulkan 驱动。
 
+1.0 起，直接触摸直接进入 Mutter 原生 Clutter/Wayland touch 链路；Anland 只转发触摸事件并维护 slot/批次状态，不再做 X11 式指针仿真。
+
 ## 两条链逐层拆开
 
 协议、中转 daemon、mutter 后端、宿主上屏代码**两个 SoC 共用同一份**。差别只在驱动与 gralloc 惯例。
@@ -89,8 +91,8 @@ MTK 的 gralloc 给了 3 个 fd，像素在 `data[1]`，`data[0]` 是 gralloc �
 
 | 产物 | SoC / 驱动链 | 状态 |
 |---|---|---|
-| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | 已发（`0.1.8`，代码与上一版相同） |
-| `HuskWD-<ver>-mtk` | 天玑：Mali + PanVK + kbase | 已发（`0.1.8-mtk`）：桌面 / 输入 / XWD / 剪贴板 / 长稳全部验收 |
+| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | 当前版本 `1.0.0`：原生触摸 / 光标与时间戳收口 |
+| `HuskWD-<ver>-mtk` | 天玑：Mali + PanVK + kbase | 当前版本 `1.0.0`：同上，沿用天玑桌面 / 输入 / XWD / 剪贴板 / 长稳验收基线 |
 
 两条线共用同一套协议与 daemon，只差 GPU profile 与驱动侧补丁。
 
@@ -98,7 +100,7 @@ MTK 的 gralloc 给了 3 个 fd，像素在 `data[1]`，`data[0]` 是 gralloc �
 
 | 层 | 内容 |
 |---|---|
-| 协议 | `src/protocol/common/protocol.h`：control / data / buf_ready / fence 四通道 + 4 字节 shm 索引页，`MAX_BUFS=8` |
+| 协议 | `src/protocol/common/protocol.h`：control / data / buf_ready / fence 四通道 + 4 字节 shm 索引页，`MAX_BUFS=20` |
 | 中转 daemon | `src/protocol/daemon/`：只搬 fd（`SCM_RIGHTS`），对 fd 语义不透明 |
 | guest 生产者 | `src/protocol/producers/gnome/anland_backend/`：mutter 46.2 后端（display + input），补丁 `mutter/mutter-46.2-huskwd.patch` |
 | 宿主参考实现 | `host/wd/`：consumer / daemon / present |
@@ -109,14 +111,14 @@ MTK 的 gralloc 给了 3 个 fd，像素在 `data[1]`，`data[0]` 是 gralloc �
 
 | 路径 | 内容 | 规模 |
 |---|---|---|
-| `src/protocol/common/` | `protocol.h` 协议定义、`socket_utils.c` 收 fd 与读写消息 | 261 + 123 行 |
+| `src/protocol/common/` | `protocol.h` 协议定义、`socket_utils.c` 收 fd 与读写消息 | 262 + 123 行 |
 | `src/protocol/daemon/` | 中转 daemon 可执行文件。`daemon.c` 只有 32 行：只做信号与入口，逻辑全在下面那个库 | 32 行 |
 | `src/protocol/libdisplay_daemon/` | daemon 逻辑库：监听、握手、生产者/消费者配对、fd 转发 | — |
 | `src/protocol/libdisplay_consumer/` | 宿主侧消费者库：连 daemon、把 dmabuf fd 推进去、推输入事件、收回传事件 | 649 行 |
 | `src/protocol/libdisplay_producer/` | guest 侧生产者库：mutter 后端经它把帧写进 buffer，另含音频与相机引擎 | 6,557 行 |
 | `src/protocol/producers/gnome/anland_backend/` | mutter 46.2 的 WD 后端源码树，含 `tests/` | — |
 | `src/protocol/producers/gnome/Ubuntu2604_v5/` | 上游 Ubuntu 26.04 v5 的 `mutter.patch`、`xwayland.patch`、`build.sh`、`startup.sh` | — |
-| `mutter/mutter-46.2-huskwd.patch` | 我们对 mutter 46.2 的整体补丁，一份文件即全部改动 | 423,809 B |
+| `mutter/mutter-46.2-huskwd.patch` | 我们对 mutter 46.2 的整体补丁，一份文件即全部改动 | 442,649 B |
 | `host/wd/` | 宿主侧参考实现，Rust：`daemon.rs`、`consumer.rs`、`present.rs`、`ffi.rs`、`interfaces.rs` | — |
 | `host/wd-compat/` | `memfd_compat.h`，旧内核的 memfd 兼容层 | — |
 | `tools/build/` | `mutter-46-huskwd.sh` 宿主侧、`mutter-46-huskwd-guest.sh` 设备内原生 | — |
@@ -125,7 +127,7 @@ MTK 的 gralloc 给了 3 个 fd，像素在 `data[1]`，`data[0]` 是 gralloc �
 
 ## 协议
 
-`src/protocol/common/protocol.h`，261 行，固定长度消息流，不走 TLVC 解析。
+`src/protocol/common/protocol.h`，262 行，固定长度消息流，不走 TLVC 解析。
 
 **控制面**，`struct ctrl_msg { uint32_t type; uint32_t size; uint8_t payload[]; }`：
 
@@ -137,6 +139,7 @@ MTK 的 gralloc 给了 3 个 fd，像素在 `data[1]`，`data[0]` 是 gralloc �
 | `CTRL_MSG_REJECT` | 8 | 拒绝连接，带原因 |
 | `CTRL_MSG_PICKUP_FDS` | 9 | 请求收取 fd |
 | `CTRL_MSG_FDS_READY` | 10 | fd 已就绪，开始搬 |
+| `CTRL_MSG_CONSUMER_CHANGED` | 11 | 消费者重连/热替换通知 |
 
 **输入面**，`struct InputEvent`，16 类：
 
@@ -150,7 +153,7 @@ MTK 的 gralloc 给了 3 个 fd，像素在 `data[1]`，`data[0]` 是 gralloc �
 **回传面**，`struct OutputEvent`，4 类：`CLIPBOARD`、`RESOURCES_REQUEST`、`SET_CONSUMER_VAR`、`SCHEDULING`。
 
 **数据结构**：`screen_info`（宽高格式刷新率）、`buf_info`（stride、逻辑宽高、格式、modifier、offset）、`data_msg`；
-`MAX_BUFS = 8`。缓冲区按 4 字节 shm 索引页交换，像素不进 socket。
+`MAX_BUFS = 20`。缓冲区按 4 字节 shm 索引页交换，像素不进 socket。
 
 **音频**走独立双向 socketpair，占用 hello 的 fd 槽 4，全双工：宿主写桌面音频，客人写麦克风。
 `AUDIO_MSG_SHM = 3` 表示改用共享内存环形缓冲，减少拷贝。采样格式在 `struct audio_format` 里带方向字段。
@@ -220,7 +223,7 @@ Android 应用侧的 Surface 绑定与 JNI 桥不在本仓库，在 [Linuxhub](h
 - 不放 Husk 运行时源码（运行时 Apache-2.0，本仓库 GPL-3.0）。
 - 不用 PRoot / 第二个 Linux / 软件渲染冒充 WD。
 - 不把「编译成功」当「真机跑通」；不把 X11 的旧结论贴到 WD 上。
-- 不宣称 GNOME 46 能做触摸拖窗（做不到，见 `docs/LIMITATIONS.md`）。
+- 不把 X11 的指针仿真当作 WD 的触摸实现；直接触摸走 Mutter 原生 touch 链路，窗口拖动/点击/滚动由 Mutter 按自身策略处理。
 
 ## 许可
 

@@ -95,7 +95,6 @@ AnlandInputBackend::AnlandInputBackend(AnlandBackend *backend, QObject *parent)
 void AnlandInputBackend::initialize()
 {
     m_device = new AnlandInputDevice(this);
-    m_clock.start();
     Q_EMIT deviceAdded(m_device);
     (void)anland_de_backend_reconnect(m_backend->present());
     (void)anland_de_backend_pump(m_backend->present(), 0);
@@ -105,7 +104,8 @@ void AnlandInputBackend::initialize()
 
 std::chrono::microseconds AnlandInputBackend::timestamp() const
 {
-    return std::chrono::microseconds(m_clock.nsecsElapsed() / 1000);
+    return std::chrono::duration_cast<std::chrono::microseconds>(
+        std::chrono::steady_clock::now().time_since_epoch());
 }
 
 void AnlandInputBackend::poll()
@@ -131,10 +131,15 @@ void AnlandInputBackend::poll()
         }
         for (size_t i = 0; i < count; ++i) {
             switch (events[i].type) {
-            case ANLAND_SCENE_EVENT_PRESENTED:
+            case ANLAND_SCENE_EVENT_PRESENTED: {
+                const uint64_t presentationNs = events[i].u.presented.presentation_ns;
+                const auto now = std::chrono::duration_cast<std::chrono::nanoseconds>(
+                    std::chrono::steady_clock::now().time_since_epoch());
                 m_backend->output()->notifyCommitPresented(
-                    events[i].commit_id, timestamp());
+                    events[i].commit_id,
+                    presentationNs ? std::chrono::nanoseconds(presentationNs) : now);
                 break;
+            }
             case ANLAND_SCENE_EVENT_COMMIT_DROPPED:
                 m_backend->output()->notifyCommitDropped(events[i].commit_id);
                 break;

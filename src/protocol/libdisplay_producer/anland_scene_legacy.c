@@ -569,10 +569,11 @@ int anland_scene_legacy_pump(anland_scene_legacy *b, int timeout_ms)
             const uint64_t done = b->inflight_commit;
             b->inflight_commit = 0;
             b->inflight_buffer_count = 0;
-            if (anland_scene_backend_presented(b->scene, done, 0) == 0) {
+            const uint64_t presented_at = anland_pacing_now_ns();
+            if (anland_scene_backend_presented(b->scene, done, presented_at) == 0) {
                 b->frames_acked++;
                 anland_pacing_note_ack(&b->pacing, b->submitted_at, b->flipped_at,
-                                       anland_pacing_now_ns());
+                                       presented_at);
             } else {
                 anland_pacing_note_dropped(&b->pacing);
             }

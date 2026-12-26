@@ -7,6 +7,7 @@
 #include "backends/anland/libdisplay_producer/anland_tablet.h"
 
 #include "backends/meta-backend-private.h"
+#include "backends/meta-cursor-tracker-private.h"
 #if defined(ANLAND_MUTTER_51) || defined(ANLAND_MUTTER_50) || defined(ANLAND_MUTTER_49)
 #include "backends/meta-logical-monitor-private.h"
 #else
@@ -61,13 +62,17 @@ struct _MetaAnlandInput
   gboolean pressed_buttons[KEY_CNT];
   GHashTable *touch_slots;
   gboolean active_touch_slots[CLUTTER_VIRTUAL_INPUT_DEVICE_MAX_TOUCH_SLOTS];
+  /* Last mapped position per touch slot.  Anland touch UP carries the final
+   * coordinates, but older producers may leave them zero; MetaSeat needs the
+   * real end position or window drags/ruses settle at (0,0). */
+  float touch_last_x[CLUTTER_VIRTUAL_INPUT_DEVICE_MAX_TOUCH_SLOTS];
+  float touch_last_y[CLUTTER_VIRTUAL_INPUT_DEVICE_MAX_TOUCH_SLOTS];
   GArray *touch_batch;
   guint touch_batch_timeout_id;
-  /* 直接触摸：第一位手指同时驱动指针（touch→pointer 仿真，等价 X server 的
-   * 触摸仿真指针）。只绑一根手指，多指手势仍只走 touchscreen。 */
-  int touch_emulated_id;
-  gboolean touch_emulated_button;
-  gboolean touches_unfocus_inhibited;
+  /* 直接触摸只走 Mutter 原生 touch 链路：单指与多指都是同一条
+   * Clutter/Wayland wl_touch 序列，pointer-emulation 由 Mutter 自己决定。 */
+  gboolean touch_cursor_visibility_inhibited;
+  gint64 last_touch_event_us;
   /* 多指上滑 = 「显示应用」（Ubuntu dock 左下角那个按钮）。 */
   int swipe_pointer_id;
   int swipe_fingers;
@@ -681,8 +686,8 @@ swipe_gesture_motion (MetaAnlandInput *input,
 
   input->swipe_fired = TRUE;
 
-  /* 手势已经在我们这边兑现：撤掉给合成器的触摸流，别让 Shell 再走一遍，
-   * 同时松开仿真出来的左键，避免把窗口拖走。 */
+  /* 手势已经在我们这边兑现：向合成器取消整条触摸流，别让 Shell/GTK
+   * 再把同一轮手势处理一次。 */
   cancel_touches (input);
   g_array_set_size (input->touch_batch, 0);
 
@@ -692,114 +697,39 @@ swipe_gesture_motion (MetaAnlandInput *input,
              input->swipe_fingers);
 }
 
-static gboolean
-touch_pointer_emulation_enabled (void)
-{
-  static int cached = -1;
-
-  if (cached < 0)
-    {
-      const char *value = g_getenv ("HUSK_WD_TOUCH_POINTER");
-
-      /* 默认关闭：直接触摸按 X11 上游语义只发真触摸（NullInputStrategy），
-       * 指针仿真会把手势变成鼠标按下，点击/滚动都会被改掉。
-       * 需要 A/B 时用 HUSK_WD_TOUCH_POINTER=1 打开。 */
-      cached = (value && *value == '1') ? 1 : 0;
-    }
-
-  return cached == 1;
-}
-
 static void
-touch_emulate_pointer_flush_motion (MetaAnlandInput *input,
-                                    float            x,
-                                    float            y)
+touch_hide_cursor (MetaAnlandInput *input)
 {
-  meta_virtual_input_device_native_notify_absolute_relative_motion (
-    META_VIRTUAL_INPUT_DEVICE_NATIVE (input->pointer),
-    g_get_monotonic_time (), x, y, 0.0f, 0.0f);
-}
+  MetaCursorTracker *cursor_tracker;
 
-static void
-touch_emulate_pointer_press (MetaAnlandInput *input,
-                             int              pointer_id,
-                             float            x,
-                             float            y)
-{
-  if (!touch_pointer_emulation_enabled ())
+  if (input->touch_cursor_visibility_inhibited)
     return;
 
-  /* 已经绑给另一根手指时不抢占：多指手势只走 touchscreen。 */
-  if (input->touch_emulated_id >= 0 && input->touch_emulated_id != pointer_id)
-    return;
-
-  input->touch_emulated_id = pointer_id;
-
-  /* 触摸模式下 Shell 会把指针标成不可见，mutter 的 Wayland 指针聚焦断言
-   * （meta_wayland_pointer_set_focus）随后一律失败 → 点击到不了客户窗口。
-   * 触摸期间抑制 unfocus，正好满足该断言的前置条件。 */
-  if (!input->touches_unfocus_inhibited)
+  /* 直接触摸不显示宿主指针；不改 Clutter 的焦点/按键状态，焦点仍由
+   * Mutter 按原生 touch 序列正常处理。 */
+  cursor_tracker = meta_backend_get_cursor_tracker (input->backend);
+  if (cursor_tracker)
     {
-      clutter_seat_inhibit_unfocus (input->seat);
-      input->touches_unfocus_inhibited = TRUE;
-    }
-
-  touch_emulate_pointer_flush_motion (input, x, y);
-
-  if (!input->touch_emulated_button)
-    {
-      input->pressed_buttons[BTN_LEFT] = TRUE;
-      clutter_virtual_input_device_notify_button (
-        input->pointer, g_get_monotonic_time (),
-        meta_evdev_button_to_clutter (BTN_LEFT), CLUTTER_BUTTON_STATE_PRESSED);
-      input->touch_emulated_button = TRUE;
+      meta_cursor_tracker_inhibit_pointer_visibility (cursor_tracker);
+      input->touch_cursor_visibility_inhibited = TRUE;
     }
 }
 
 static void
-touch_emulate_pointer_motion (MetaAnlandInput *input,
-                              int              pointer_id,
-                              float            x,
-                              float            y)
+touch_show_cursor (MetaAnlandInput *input)
 {
-  if (input->touch_emulated_id != pointer_id)
+  MetaCursorTracker *cursor_tracker;
+
+  if (!input->touch_cursor_visibility_inhibited)
     return;
 
-  touch_emulate_pointer_flush_motion (input, x, y);
-}
-
-static void
-touch_emulate_pointer_release (MetaAnlandInput *input,
-                               int              pointer_id)
-{
-  if (input->touch_emulated_id != pointer_id)
-    return;
-
-  if (input->touch_emulated_button)
+  cursor_tracker = meta_backend_get_cursor_tracker (input->backend);
+  if (cursor_tracker)
     {
-      input->pressed_buttons[BTN_LEFT] = FALSE;
-      clutter_virtual_input_device_notify_button (
-        input->pointer, g_get_monotonic_time (),
-        meta_evdev_button_to_clutter (BTN_LEFT), CLUTTER_BUTTON_STATE_RELEASED);
-      input->touch_emulated_button = FALSE;
+      meta_cursor_tracker_uninhibit_pointer_visibility (cursor_tracker);
+      meta_cursor_tracker_set_pointer_visible (cursor_tracker, TRUE);
     }
-
-  if (input->touches_unfocus_inhibited)
-    {
-      clutter_seat_uninhibit_unfocus (input->seat);
-      input->touches_unfocus_inhibited = FALSE;
-    }
-
-  input->touch_emulated_id = -1;
-}
-
-static void
-touch_emulate_pointer_cancel_all (MetaAnlandInput *input)
-{
-  if (input->touch_emulated_id < 0)
-    return;
-
-  touch_emulate_pointer_release (input, input->touch_emulated_id);
+  input->touch_cursor_visibility_inhibited = FALSE;
 }
 
 static void
@@ -820,6 +750,8 @@ clear_touch_slot (MetaAnlandInput *input,
         }
     }
   input->active_touch_slots[slot] = FALSE;
+  input->touch_last_x[slot] = 0.0f;
+  input->touch_last_y[slot] = 0.0f;
 }
 
 static void
@@ -829,30 +761,35 @@ cancel_touches (MetaAnlandInput *input)
   guint n_events = 0;
   guint slot;
 
-  if (!input->touchscreen)
-    return;
-
-  for (slot = 0; slot < G_N_ELEMENTS (input->active_touch_slots); slot++)
+  if (input->touchscreen)
     {
-      if (!input->active_touch_slots[slot])
-        continue;
+      for (slot = 0; slot < G_N_ELEMENTS (input->active_touch_slots); slot++)
+        {
+          if (!input->active_touch_slots[slot])
+            continue;
 
-      events[n_events++] = (MetaVirtualTouchEvent) {
-        .type = META_VIRTUAL_TOUCH_EVENT_CANCEL,
-        .slot = slot,
-      };
+          events[n_events++] = (MetaVirtualTouchEvent) {
+            .type = META_VIRTUAL_TOUCH_EVENT_CANCEL,
+            .slot = slot,
+            .x = input->touch_last_x[slot],
+            .y = input->touch_last_y[slot],
+          };
+        }
+
+      if (n_events > 0)
+        meta_virtual_input_device_native_notify_touch_events (
+          META_VIRTUAL_INPUT_DEVICE_NATIVE (input->touchscreen),
+          g_get_monotonic_time (), events, n_events);
     }
-
-  if (n_events > 0)
-    meta_virtual_input_device_native_notify_touch_events (
-      META_VIRTUAL_INPUT_DEVICE_NATIVE (input->touchscreen),
-      g_get_monotonic_time (), events, n_events);
-
-  touch_emulate_pointer_cancel_all (input);
 
   if (input->touch_slots)
     g_hash_table_remove_all (input->touch_slots);
-  memset (input->active_touch_slots, 0, sizeof (input->active_touch_slots));
+  for (slot = 0; slot < G_N_ELEMENTS (input->active_touch_slots); slot++)
+    {
+      input->active_touch_slots[slot] = FALSE;
+      input->touch_last_x[slot] = 0.0f;
+      input->touch_last_y[slot] = 0.0f;
+    }
 }
 
 static gboolean
@@ -866,6 +803,7 @@ touch_batch_timeout_cb (gpointer user_data)
       g_warning ("Anland input dropped an incomplete touch frame");
       cancel_touches (input);
       g_array_set_size (input->touch_batch, 0);
+      swipe_gesture_reset (input);
     }
 
   return G_SOURCE_REMOVE;
@@ -892,6 +830,26 @@ allocate_touch_slot (MetaAnlandInput *input)
     }
 
   return -1;
+}
+
+static gboolean
+queue_touch_event (MetaAnlandInput            *input,
+                   const MetaVirtualTouchEvent *touch_event)
+{
+  MetaVirtualTouchEvent copy;
+
+  if (input->touch_batch->len >= ANLAND_MAX_TOUCH_BATCH_EVENTS)
+    {
+      g_warning ("Anland input dropped an oversized touch frame");
+      cancel_touches (input);
+      g_array_set_size (input->touch_batch, 0);
+      return FALSE;
+    }
+
+  copy = *touch_event;
+  g_array_append_val (input->touch_batch, copy);
+  schedule_touch_batch_timeout (input);
+  return TRUE;
 }
 
 static void
@@ -922,6 +880,9 @@ flush_touch_batch (MetaAnlandInput *input)
         clear_touch_slot (input, event->slot);
     }
   g_array_set_size (input->touch_batch, 0);
+
+  if (count_active_touch_slots (input) == 0)
+    swipe_gesture_reset (input);
 }
 
 static void
@@ -943,6 +904,12 @@ handle_pointer_motion (MetaAnlandInput         *input,
                          event->pointer_motion.dx, event->pointer_motion.dy,
                          TRUE, &dx, &dy);
 
+  /* A right-click injected right after a long-press touch first moves the
+   * pointer to the touch point; do not unhide the cursor for that motion. */
+  if (input->last_touch_event_us == 0 ||
+      g_get_monotonic_time () - input->last_touch_event_us > 500000)
+    touch_show_cursor (input);
+
   meta_virtual_input_device_native_notify_absolute_relative_motion (
     META_VIRTUAL_INPUT_DEVICE_NATIVE (input->pointer), g_get_monotonic_time (),
     x, y, dx, dy);
@@ -960,6 +927,14 @@ handle_pointer_button (MetaAnlandInput         *input,
     return;
 
   input->pressed_buttons[button] = pressed;
+
+  /* A number of Android input bridges synthesize a right-button click right
+   * after a long-press TouchEnd.  That must not un-hide the direct-touch
+   * cursor; a real pointer click (no recent touch) restores it. */
+  if (input->last_touch_event_us == 0 ||
+      g_get_monotonic_time () - input->last_touch_event_us > 500000)
+    touch_show_cursor (input);
+
   clutter_virtual_input_device_notify_button (
     input->pointer, g_get_monotonic_time (), meta_evdev_button_to_clutter (button),
     pressed ? CLUTTER_BUTTON_STATE_PRESSED : CLUTTER_BUTTON_STATE_RELEASED);
@@ -993,6 +968,8 @@ handle_pointer_axis (MetaAnlandInput         *input,
                  event->pointer_axis.axis);
       return;
     }
+
+  touch_show_cursor (input);
 
   if (dx != 0.0 || dy != 0.0)
     clutter_virtual_input_device_notify_scroll_continuous (
@@ -1029,26 +1006,34 @@ handle_key (MetaAnlandInput         *input,
 }
 
 static void
-handle_touch (MetaAnlandInput         *input,
+handle_touch (MetaAnlandInput            *input,
               const anland_device_input_t *event,
-              uint32_t                 input_width,
-              uint32_t                 input_height)
+              uint32_t                     input_width,
+              uint32_t                     input_height)
 {
   gpointer value;
+  gboolean has_position;
   int slot;
   MetaVirtualTouchEvent touch_event;
-  float x, y;
+  float x = 0.0f;
+  float y = 0.0f;
+
+  has_position = is_finite_pair (event->touch.x, event->touch.y);
 
   if ((event->touch.action == ANLAND_DEVICE_ACTION_DOWN ||
        event->touch.action == ANLAND_DEVICE_ACTION_MOVE) &&
-      !is_finite_pair (event->touch.x, event->touch.y))
+      !has_position)
     return;
 
-  if (event->touch.action == ANLAND_DEVICE_ACTION_DOWN ||
-      event->touch.action == ANLAND_DEVICE_ACTION_MOVE)
+  if (has_position &&
+      (event->touch.action == ANLAND_DEVICE_ACTION_DOWN ||
+       event->touch.action == ANLAND_DEVICE_ACTION_MOVE ||
+       event->touch.action == ANLAND_DEVICE_ACTION_UP))
     map_input_coordinates (input, input_width, input_height,
                            event->touch.x, event->touch.y,
                            FALSE, &x, &y);
+
+  input->last_touch_event_us = g_get_monotonic_time ();
 
   value = g_hash_table_lookup (input->touch_slots,
                                GINT_TO_POINTER (event->touch.pointer_id));
@@ -1064,66 +1049,93 @@ handle_touch (MetaAnlandInput         *input,
           g_warning ("Anland input ran out of touch slots");
           return;
         }
+
       input->active_touch_slots[slot] = TRUE;
+      input->touch_last_x[slot] = x;
+      input->touch_last_y[slot] = y;
       g_hash_table_insert (input->touch_slots,
                            GINT_TO_POINTER (event->touch.pointer_id),
                            GUINT_TO_POINTER (slot + 1));
-      touch_emulate_pointer_press (input, event->touch.pointer_id, x, y);
-      swipe_gesture_down (input, event->touch.pointer_id, x, y);
+
+      /* 单指、多指统一进入 Mutter 的原生 touch 路径。Mutter 原生后端会把
+       * 空闲时的第一指视为 pointer-emulating，Wayland 客户端收到 wl_touch，
+       * 窗口拖动/点击/滚动由 Mutter、GTK、Qt 和 XWayland 各自原生处理。 */
       touch_event = (MetaVirtualTouchEvent) {
         .type = META_VIRTUAL_TOUCH_EVENT_DOWN,
         .slot = slot,
         .x = x,
         .y = y,
       };
-      break;
+      if (!queue_touch_event (input, &touch_event))
+        return;
+
+      touch_hide_cursor (input);
+      swipe_gesture_down (input, event->touch.pointer_id, x, y);
+      g_message ("Anland input: native touch down id=%d slot=%d at (%.0f,%.0f) active=%u",
+                 event->touch.pointer_id, slot, x, y,
+                 count_active_touch_slots (input));
+      return;
+
     case ANLAND_DEVICE_ACTION_MOVE:
       if (!value)
         return;
-      touch_emulate_pointer_motion (input, event->touch.pointer_id, x, y);
+
+      slot = GPOINTER_TO_UINT (value) - 1;
+      input->touch_last_x[slot] = x;
+      input->touch_last_y[slot] = y;
+
       swipe_gesture_motion (input, event->touch.pointer_id, x, y);
+      if (!input->active_touch_slots[slot])
+        return;
+
       touch_event = (MetaVirtualTouchEvent) {
         .type = META_VIRTUAL_TOUCH_EVENT_MOTION,
-        .slot = GPOINTER_TO_UINT (value) - 1,
+        .slot = slot,
         .x = x,
         .y = y,
       };
-      break;
+      queue_touch_event (input, &touch_event);
+      return;
+
     case ANLAND_DEVICE_ACTION_UP:
       if (!value)
         return;
-      touch_emulate_pointer_release (input, event->touch.pointer_id);
+
+      slot = GPOINTER_TO_UINT (value) - 1;
+      if (!has_position)
+        {
+          x = input->touch_last_x[slot];
+          y = input->touch_last_y[slot];
+        }
+      input->touch_last_x[slot] = x;
+      input->touch_last_y[slot] = y;
+
+      /* InputEventSender sends Update immediately before End in the same
+       * frame; keep that ordering so drags end at the final coordinates. */
+      touch_event = (MetaVirtualTouchEvent) {
+        .type = META_VIRTUAL_TOUCH_EVENT_MOTION,
+        .slot = slot,
+        .x = x,
+        .y = y,
+      };
+      if (!queue_touch_event (input, &touch_event))
+        return;
+
       touch_event = (MetaVirtualTouchEvent) {
         .type = META_VIRTUAL_TOUCH_EVENT_UP,
-        .slot = GPOINTER_TO_UINT (value) - 1,
+        .slot = slot,
+        .x = x,
+        .y = y,
       };
-      break;
+      queue_touch_event (input, &touch_event);
+      g_message ("Anland input: native touch up id=%d slot=%d at (%.0f,%.0f) active=%u",
+                 event->touch.pointer_id, slot, x, y,
+                 count_active_touch_slots (input));
+      return;
+
     default:
       return;
     }
-
-  if (input->touch_batch->len >= ANLAND_MAX_TOUCH_BATCH_EVENTS)
-    {
-      g_warning ("Anland input dropped an oversized touch frame");
-      cancel_touches (input);
-      g_array_set_size (input->touch_batch, 0);
-      return;
-    }
-
-  g_array_append_val (input->touch_batch, touch_event);
-
-  if (event->touch.action != ANLAND_DEVICE_ACTION_MOVE)
-    {
-      g_message ("Anland input: touch %s id=%d slot=%d at (%.0f,%.0f) active=%u",
-                 event->touch.action == ANLAND_DEVICE_ACTION_DOWN ? "down" : "up",
-                 event->touch.pointer_id, touch_event.slot,
-                 event->touch.x, event->touch.y, count_active_touch_slots (input));
-    }
-
-  schedule_touch_batch_timeout (input);
-
-  if (count_active_touch_slots (input) == 0)
-    swipe_gesture_reset (input);
 }
 
 MetaAnlandInput *
@@ -1146,7 +1158,6 @@ meta_anland_input_new (MetaBackend               *backend,
   input = g_new0 (MetaAnlandInput, 1);
   input->backend = backend;
   input->seat = seat;
-  input->touch_emulated_id = -1;
   input->swipe_pointer_id = -1;
   input->touch_slots = g_hash_table_new (g_direct_hash, g_direct_equal);
   input->touch_batch = g_array_new (FALSE, FALSE, sizeof (MetaVirtualTouchEvent));
@@ -1668,6 +1679,7 @@ meta_anland_input_reset (MetaAnlandInput *input)
     }
 
   cancel_touches (input);
+  touch_show_cursor (input);
   g_array_set_size (input->touch_batch, 0);
 
   if (get_tablet_device (input))

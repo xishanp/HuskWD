@@ -4,9 +4,11 @@
 
 ## 1 · 能力边界
 
-- **GNOME 46 没有触摸拖窗口**：mutter 46.2 源码里没有任何 `CLUTTER_TOUCH_BEGIN/UPDATE` 处理，
-  上游 anland 也不做。要拖窗口走**触摸板模式**（上游同款 `VirtualTouchpad`）。见 `W22`。
-- 直接触摸不合成指针：不发鼠标按下、不清 id、不补 Update —— 与上游 `handleTouchEvent` 一行对一行。
+- **直接触摸走 Mutter 原生 touch**：单指、多指都经 Anland 的 `MetaVirtualTouchEvent` 进入
+  Clutter/Wayland `wl_touch`，点击、拖动、滚动由 Mutter、GTK、Qt 与 XWayland 按原生 touch 语义处理；
+  Anland 不再合成 X11 指针，也不把触摸伪装成鼠标按下。
+- **结束坐标由发送端与 slot 双重兜底**：新版在 `TouchEnd` 前补最终坐标；旧生产者未提供坐标时，
+  Anland 使用该 slot 最后记录的位置。
 - 输入只能走协议：应用域没有 `/dev/input`、没有 `/dev/uinput`。
 - fence 当前是**同步回退**，没有 async fence。
 

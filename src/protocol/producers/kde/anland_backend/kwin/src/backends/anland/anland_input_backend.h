@@ -11,7 +11,6 @@
 #include "core/inputbackend.h"
 #include "core/inputdevice.h"
 
-#include <QElapsedTimer>
 #include <QSet>
 #include <QTimer>
 
@@ -68,7 +67,6 @@ private:
     AnlandBackend *const m_backend;
     AnlandInputDevice *m_device = nullptr;
     QTimer m_pollTimer;
-    QElapsedTimer m_clock;
     QSet<quint32> m_pressedKeys;
     QSet<quint32> m_pressedButtons;
     QSet<qint32> m_activeTouches;

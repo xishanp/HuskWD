@@ -1,5 +1,15 @@
 # 变更记录
 
+## 1.0.0 · 2026-12-26（Mutter 原生触摸、直接触摸光标与呈现/刷新时间对齐）
+
+HuskWD 1.0 把直接触摸统一到 Mutter 原生 Clutter/Wayland touch 链路，并把高通、天玑与 KDE 线共用的呈现时间戳、刷新率和光标状态收口。直接触摸不再经过 X11 指针仿真。
+
+- **直接触摸改为 Mutter 原生 touch**：单指与多指都向 virtual touchscreen 提交 `META_VIRTUAL_TOUCH_EVENT_DOWN` / `MOTION` / `UP`，由 Mutter 自己产生 Clutter/Wayland `wl_touch` 与 pointer-emulation 语义；删除 Anland 侧的 `touch→pointer` 仿真和 `HUSK_WD_TOUCH_POINTER` 开关。
+- **触摸结束按最终坐标收尾**：`TouchEnd` 在同一批次内先补一条最终 `MOTION` 再发 `UP`；缺坐标的旧生产者回退到该 slot 最后坐标，避免窗口拖拽/松手回到 `(0,0)`。批次上限 128 事件；100ms 超时未收尾则取消整条触摸流。
+- **直接触摸隐藏宿主光标**：通过 `MetaCursorTracker` 抑制/恢复指针可见性；触摸后的 500ms 内合成右键/移动不重新显示光标，真实指针移动、按钮或滚轮恢复显示，reset 时兜底恢复。
+- **呈现时间戳按实际时刻回传**：`anland_scene_legacy.c` 用 `anland_pacing_now_ns()` 作为 presented 时间，不再传 `0`；KDE/KWin Anland 输出同步用毫赫兹校验刷新率并更新 `OutputMode`，输入后端改 `steady_clock` 并把 `presented.presentation_ns` 传给 `notifyCommitPresented`（缺省回退当前时刻）。
+- 同步 `mutter/mutter-46.2-huskwd.patch`、`src/protocol` 校验和门禁与 `VERSION` 到 `1.0.0`。
+
 ## 0.1.9-mtk · 2026-12-13（KDE 线：Anland 后端出画、几何按消费者、文本走 KWin 自己的入口）
 
 天玑这条线在 KDE 上第一次出完整桌面。高通侧仍以 0.1.7-qcom 为准，本轮未改其呈现路径。

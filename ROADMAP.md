@@ -3,7 +3,7 @@
 > 与 Husk 的 `ROADMAP.md` 同一套写法：只写「现在到哪、下一步做什么、卡在哪」。
 > 缺陷记账在 [`LEDGER.md`](LEDGER.md) 与 [`docs/design/wd-defect-ledger.md`](docs/design/wd-defect-ledger.md)。
 
-## 1 · 一句话状态（2026-11-30）
+## 1 · 一句话状态（2026-12-26）
 
 **两条链都完整可用并真机验收。**
 
@@ -20,8 +20,8 @@
 
 | 产物 | SoC / 驱动链 | 状态 |
 |---|---|---|
-| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | 0.1.8 已发布并验收 |
-| `HuskWD-<ver>-mtk` | 天玑：Mali + PanVK + kbase | 0.1.8 已发布并验收 |
+| `HuskWD-<ver>-qcom` | 高通：Adreno + KGSL + Turnip / zink | 当前版本 `1.0.0`；沿用已验收基线 |
+| `HuskWD-<ver>-mtk` | 天玑：Mali + PanVK + kbase | 当前版本 `1.0.0`；沿用已验收基线 |
 
 ## 3 · 下一步（增强项，按收益排序）
 

@@ -45,8 +45,8 @@ Android 触摸 → 应用侧手势状态机 → push_input_event → daemon → 
 | 键盘 | **可用**（真机验收）：`KeyEvent.scanCode` → `WdBridge.key`，keycode 表照上游；已随初始化固化 |
 | IME / 输入法 | **可用**（真机验收，W28）：`WdIme` + `INPUT_TYPE_TEXT_INPUT`，点输入框即出软键盘并能输入 |
 | 真实鼠标（USB/BT） | 指针、多键、滚轮可用（真机验收）；系统光标由 mutter touch-mode 自动隐藏（真机验收） |
-| 直接触摸（mode 3） | **与上游 `anland-termux` `MainActivity.handleTouchEvent()` 一行对一行**：DOWN/POINTER_DOWN→Begin、UP/POINTER_UP→End、MOVE→逐个 Update、CANCEL→逐个 End，每个 MotionEvent 后 `TOUCH_FRAME`。不发指针、不清 id、不补 Update。**没有长按右键、没有拖窗口**——上游没有，GNOME 46 也没有触摸拖窗代码 |
-| 拖窗口 | 直接触摸做不到（GNOME 46 无此能力）。**走触摸板模式**（上游也是用 `VirtualTouchpad` 解决同一件事） |
+| 直接触摸（mode 3） | **直接进入 Mutter 原生 touch 链路**：Anland 将 DOWN/MOVE/UP 转成 `MetaVirtualTouchEvent`（DOWN/MOTION/UP）；`TouchEnd` 前补同坐标 MOTION，UP 缺坐标用 slot 最后位置。单指、多指都由 Mutter 产生 Clutter/Wayland `wl_touch`，pointer-emulation 由 Mutter 决定，Anland 不做 X11/鼠标指针仿真 |
+| 拖窗口 | 走 Mutter 原生触摸语义（由 Mutter 的 pointer-emulation 策略处理），不再依赖 Anland 侧 X11 指针仿真 |
 
 手势语义固化在运行时初始化里：guest 侧 `etc/husk/input-map.txt` 由 App 每次启动按
 资产版本重写，删掉会自动恢复。

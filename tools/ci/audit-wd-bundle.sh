@@ -43,12 +43,13 @@ grep -q 'GNU GENERAL PUBLIC LICENSE' "$V/LICENSE" || fail "LICENSE is not the GP
 grep -q 'legacy' "$PROV" || fail "PROVENANCE does not record the vendored branch"
 
 # --- protocol constants ------------------------------------------------------
-grep -Eq '^#define[[:space:]]+MAX_BUFS[[:space:]]+8$' "$PROTO" \
-    || fail "MAX_BUFS is not 8: buffer ring contract changed"
+grep -Eq '^#define[[:space:]]+MAX_BUFS[[:space:]]+20$' "$PROTO" \
+    || fail "MAX_BUFS is not 20: buffer ring contract changed"
 
 for id in 'CTRL_MSG_CONSUMER_HELLO[[:space:]]+1' 'CTRL_MSG_PRODUCER_HELLO[[:space:]]+2' \
           'CTRL_MSG_SCREEN_INFO[[:space:]]+7' 'CTRL_MSG_REJECT[[:space:]]+8' \
-          'CTRL_MSG_PICKUP_FDS[[:space:]]+9' 'CTRL_MSG_FDS_READY[[:space:]]+10'; do
+          'CTRL_MSG_PICKUP_FDS[[:space:]]+9' 'CTRL_MSG_FDS_READY[[:space:]]+10' \
+          'CTRL_MSG_CONSUMER_CHANGED[[:space:]]+11'; do
     grep -Eq "^#define[[:space:]]+$id$" "$PROTO" || fail "control message changed: $id"
 done
 
